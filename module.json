@@ -1,0 +1,73 @@
+{
+  "id": "pf1-cover-and-sight",
+  "title": "PF1 Cover and Sight",
+  "description": "<p>Height-aware sight for Pathfinder 1e: tokens see each other over walls lower than the line between them, ground behind low walls stays fogged, raised tiles and Floor Height regions act as surfaces, and tokens step onto raised floors. Cover and concealment between tokens are coming.</p>",
+  "authors": [
+    {
+      "name": "Hamilcarbarcas",
+      "flags": {}
+    }
+  ],
+  "version": "0.0.0",
+  "compatibility": {
+    "minimum": "13",
+    "verified": "13"
+  },
+  "relationships": {
+    "systems": [
+      {
+        "id": "pf1",
+        "type": "system",
+        "compatibility": {
+          "minimum": "11.10",
+          "verified": "11.11"
+        }
+      }
+    ],
+    "requires": [
+      {
+        "id": "lib-wrapper",
+        "type": "module",
+        "reason": "Patches visibility, sight sweeps, occlusion, and token movement."
+      },
+      {
+        "id": "wall-height",
+        "type": "module",
+        "reason": "Wall and token heights."
+      }
+    ],
+    "recommends": [
+      {
+        "id": "pf1-lighting",
+        "type": "module",
+        "reason": "Wall umbras, tile reveals, and roofs seen from above are drawn through its regions."
+      }
+    ],
+    "conflicts": [
+      {
+        "id": "betterroofs",
+        "type": "module",
+        "reason": "Tile options replace its overhead behavior and stand down while it is active."
+      }
+    ]
+  },
+  "documentTypes": {
+    "RegionBehavior": {
+      "floorHeight": {}
+    }
+  },
+  "esmodules": [
+    "src/pf1-cover-and-sight.mjs"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "url": "https://github.com/Hamilcarbarcas/pf1-cover-and-sight",
+  "readme": "https://github.com/Hamilcarbarcas/pf1-cover-and-sight/blob/main/README.md",
+  "manifest": "https://github.com/Hamilcarbarcas/pf1-cover-and-sight/releases/latest/download/module.json",
+  "download": "https://github.com/Hamilcarbarcas/pf1-cover-and-sight/releases/download/v0.0.0/module.zip"
+}

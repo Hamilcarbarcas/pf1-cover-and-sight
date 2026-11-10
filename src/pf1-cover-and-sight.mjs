@@ -1,0 +1,11 @@
+// PF1 Cover and Sight: entry point. Each feature registers its own hooks on import.
+
+import "./heights/vault-height.mjs";
+import "./heights/token-height-automation.mjs";
+import "./sight-over-walls/sight-over-walls.mjs";
+import "./floor-height/floor-height.mjs";
+import "./tile-options/tile-options.mjs";
+import "./concealment/concealment.mjs";
+import "./cover/cover.mjs";
+import "./migrate.mjs";
+import "./api.mjs";

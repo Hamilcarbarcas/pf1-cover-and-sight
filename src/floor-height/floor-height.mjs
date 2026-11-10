@@ -1,0 +1,404 @@
+// ===========================================================================
+// Floor Height – regions that raise the ground.
+//
+// A Region carrying the Floor Height behavior is a solid whose top is a floor.
+// Tokens standing on the ground step up onto it and back down off it, inside
+// the move, and floorAt() answers "how high is the ground here" for anything
+// else that asks.
+//
+// See DESIGN-floor-height.md. Section markers below point into it.
+// ===========================================================================
+
+import { MODULE_ID, LEGACY_ID } from "../const.mjs";
+
+const BEHAVIOR_TYPE = `${MODULE_ID}.floorHeight`;
+/** Behaviors made before the move; indexed alike until migrated (DESIGN.md § 10.1). */
+export const LEGACY_BEHAVIOR_TYPE = `${LEGACY_ID}.floorHeight`;
+const FLOOR_TYPES = new Set([BEHAVIOR_TYPE, LEGACY_BEHAVIOR_TYPE]);
+const SETTING_ENABLED = "floorHeight";
+/** Fired with the new generation whenever floors may have changed. */
+export const CHANGED_HOOK = `${MODULE_ID}.floorHeightChanged`;
+
+// v13 has no levels, so ground outside every floor region is 0 (§ 7 for v14).
+const BASE_FLOOR = 0;
+
+// Crossings this close to a segment's ends belong to the neighboring segment.
+const T_EPSILON = 1e-6;
+
+/* -------------------------------------------- */
+/*  State                                       */
+/* -------------------------------------------- */
+
+// _preUpdate runs on every token update; game.settings.get is a linear scan.
+let enabledCache = null;
+
+function isEnabled() {
+  if (enabledCache === null) {
+    try {
+      enabledCache = game.settings.get(MODULE_ID, SETTING_ENABLED);
+    } catch (_) {
+      return false;
+    }
+  }
+  return enabledCache;
+}
+
+// Floor regions per scene id, highest top first, so the first containing one wins.
+const index = new Map();
+let generation = 0;
+const warned = new Set();
+
+/** Anything caching on floors compares this (sight-over-walls' wall umbras). */
+export const floorGeneration = () => generation;
+
+/** Drop the index; anything caching on floors compares `generation`. */
+function invalidate() {
+  index.clear();
+  generation++;
+  Hooks.callAll(CHANGED_HOOK, generation);
+}
+
+function warnNoTop(region) {
+  if (warned.has(region.uuid)) return;
+  warned.add(region.uuid);
+  const message = `Floor Height: region "${region.name}" has no elevation top, so it cannot be a floor.`;
+  console.error(`${MODULE_ID} | ${message}`);
+  if (game.user.isGM) ui.notifications.warn(message);
+}
+
+/** @returns {{region: RegionDocument, top: number, castShadows: boolean}[]} */
+function floorsOf(scene) {
+  let floors = index.get(scene.id);
+  if (floors) return floors;
+  floors = [];
+  for (const region of scene.regions) {
+    const behaviors = region.behaviors.filter((b) => FLOOR_TYPES.has(b.type) && !b.disabled);
+    if (!behaviors.length) continue;
+    // § 2: the region's own top is the floor.
+    const top = region.elevation.top;
+    if (!Number.isFinite(top)) {
+      warnNoTop(region);
+      continue;
+    }
+    // § 2.1: any one behavior casting shadows makes the region a surface.
+    const castShadows = behaviors.some((b) => b.system.castShadows);
+    floors.push({ region, top, castShadows });
+  }
+  floors.sort((a, b) => b.top - a.top);
+  index.set(scene.id, floors);
+  return floors;
+}
+
+/* -------------------------------------------- */
+/*  Floor lookup (§ 4)                          */
+/* -------------------------------------------- */
+
+function floorIn(floors, point) {
+  for (const { region, top } of floors) {
+    if (!region.bounds.contains(point.x, point.y)) continue;
+    if (region.polygonTree.testPoint(point)) return top;
+  }
+  return BASE_FLOOR;
+}
+
+/** The floor regions on a scene, highest top first (sight-over-walls' surfaces). */
+export function floorRegions(scene = canvas?.scene) {
+  if (!scene || !isEnabled()) return [];
+  return floorsOf(scene);
+}
+
+/** The floor elevation at a point on a scene. */
+export function floorAt(point, scene = canvas?.scene) {
+  if (!scene || !isEnabled()) return BASE_FLOOR;
+  return floorIn(floorsOf(scene), point);
+}
+
+/* -------------------------------------------- */
+/*  Floor along a path (§ 3)                    */
+/* -------------------------------------------- */
+
+const lerp = (a, b, t) => ({ x: a.x + ((b.x - a.x) * t), y: a.y + ((b.y - a.y) * t) });
+
+// Core's elevation snap (`BaseToken#getSnappedPosition`).
+const snapElevation = (elevation, grid) => Math.round(elevation / grid.distance) * grid.distance;
+
+/** Interior parameters along a→b where it crosses a floor region's boundary, ascending. */
+function crossings(a, b, floors) {
+  const minX = Math.min(a.x, b.x);
+  const maxX = Math.max(a.x, b.x);
+  const minY = Math.min(a.y, b.y);
+  const maxY = Math.max(a.y, b.y);
+  const ts = [];
+  for (const { region } of floors) {
+    const r = region.bounds;
+    if ((r.right < minX) || (r.x > maxX) || (r.bottom < minY) || (r.y > maxY)) continue;
+    for (const polygon of region.polygons) {
+      const p = polygon.points;
+      const n = p.length;
+      for (let i = 0; i < n; i += 2) {
+        const c = { x: p[i], y: p[i + 1] };
+        const d = { x: p[(i + 2) % n], y: p[(i + 3) % n] };
+        const hit = foundry.utils.lineSegmentIntersection(a, b, c, d);
+        if (hit && (hit.t0 > T_EPSILON) && (hit.t0 < 1 - T_EPSILON)) ts.push(hit.t0);
+      }
+    }
+  }
+  // Adjacent regions share an edge, which crosses twice at one t. Merged, or the zero-length gap
+  // between the two is sampled on the boundary itself, inside neither region, as bare ground.
+  ts.sort((x, y) => x - y);
+  return ts.filter((t, i) => (i === 0) || (t - ts[i - 1] > T_EPSILON));
+}
+
+// The floor along a→b as runs, each starting at its t. Sampled at interval midpoints, never on
+// a boundary, so re-processing a path that already carries hops at its crossings is a no-op.
+function profile(a, b, floors) {
+  const cuts = [0, ...crossings(a, b, floors), 1];
+  const runs = [];
+  for (let i = 0; i < cuts.length - 1; i++) {
+    const floor = floorIn(floors, lerp(a, b, (cuts[i] + cuts[i + 1]) / 2));
+    if (runs.at(-1)?.floor !== floor) runs.push({ t: cuts[i], floor });
+  }
+  return runs;
+}
+
+/**
+ * Insert a zero-cost `displace` hop wherever a standing token's path crosses a floor change.
+ * @returns {object[]|null} The edited waypoints, or null when nothing changed
+ */
+function followFloors(doc, waypoints, floors) {
+  const s = doc._source;
+  const grid = doc.parent.grid;
+  let prev = { x: s.x, y: s.y, elevation: s.elevation, width: s.width, height: s.height, shape: s.shape,
+    action: doc.movementAction };
+  const out = [];
+  let edited = false;
+
+  for (const raw of waypoints) {
+    // Resolved the way core cleans waypoints: anything unset carries over from the previous one.
+    const next = {
+      x: raw.x ?? prev.x, y: raw.y ?? prev.y, elevation: raw.elevation ?? prev.elevation,
+      width: raw.width ?? prev.width, height: raw.height ?? prev.height, shape: raw.shape ?? prev.shape,
+      action: raw.action ?? prev.action
+    };
+
+    // `displace` is core's own repositioning, and these hops.
+    if (next.action === "displace") {
+      out.push(raw);
+      prev = next;
+      continue;
+    }
+
+    // An elevation change is the user's, unless it is only core's snap of the current elevation to
+    // the grid (keyboard moves start from the snapped position, so 2.5 arrives as 5). § 9.
+    const snapOnly = raw.snapped && (next.elevation === snapElevation(prev.elevation, grid));
+    if ((next.elevation !== prev.elevation) && !snapOnly) {
+      out.push(raw);
+      prev = next;
+      continue;
+    }
+
+    const a = doc.getCenterPoint(prev);
+    const b = doc.getCenterPoint(next);
+    const teleport = !!CONFIG.Token.movement.actions[next.action]?.teleport;
+    const runs = teleport
+      ? [{ t: 0, floor: floorIn(floors, a) }, { t: 1, floor: floorIn(floors, b) }]
+      : profile(a, b, floors);
+
+    // Only a token standing on the floor it is leaving follows the floor; a flyer keeps its height,
+    // and keeps core's snap with it.
+    if (runs[0].floor !== prev.elevation) {
+      out.push(raw);
+      prev = next;
+      continue;
+    }
+
+    let elevation = prev.elevation;
+    if (!teleport) {
+      for (const run of runs.slice(1)) {
+        const at = lerp(prev, next, run.t);
+        const x = Math.round(at.x);
+        const y = Math.round(at.y);
+        out.push({ x, y, elevation, width: next.width, height: next.height, shape: next.shape,
+          action: next.action });
+        out.push({ x, y, elevation: run.floor, action: "displace" });
+        elevation = run.floor;
+        edited = true;
+      }
+    }
+
+    const floor = runs.at(-1).floor;
+    if (floor !== next.elevation) edited = true;
+    next.elevation = floor;
+    // The action is set explicitly, or an unset one would inherit the hop's `displace`.
+    out.push({ ...raw, elevation: floor, action: next.action });
+    prev = next;
+  }
+  return edited ? out : null;
+}
+
+/* -------------------------------------------- */
+/*  The movement seam (§ 3)                     */
+/* -------------------------------------------- */
+
+/**
+ * Fill each waypoint's unset fields from the previous one, as core's cleaning does, and undo core's
+ * keyboard snap (2.5 arriving as 5) for a token standing on a floor. Done before the wall check,
+ * which interpolates a collision point's elevation from these values. § 9.
+ * @returns {{waypoints: object[], normalized: boolean}}
+ */
+function resolveWaypoints(doc, waypoints, floors) {
+  const s = doc._source;
+  const grid = doc.parent.grid;
+  let prev = { x: s.x, y: s.y, elevation: s.elevation, width: s.width, height: s.height, shape: s.shape,
+    action: doc.movementAction };
+  let normalized = false;
+  const out = waypoints.map((raw) => {
+    const next = {
+      ...raw,
+      x: raw.x ?? prev.x, y: raw.y ?? prev.y, elevation: raw.elevation ?? prev.elevation,
+      width: raw.width ?? prev.width, height: raw.height ?? prev.height, shape: raw.shape ?? prev.shape,
+      action: raw.action ?? prev.action
+    };
+    const snapOnly = raw.snapped && (next.elevation !== prev.elevation)
+      && (next.elevation === snapElevation(prev.elevation, grid));
+    if (snapOnly && (floorIn(floors, doc.getCenterPoint(prev)) === prev.elevation)) {
+      next.elevation = prev.elevation;
+      normalized = true;
+    }
+    prev = next;
+    return next;
+  });
+  return { waypoints: out, normalized };
+}
+
+/**
+ * Where core's wall check will stop this path. Hops placed on the requested path can end up on the
+ * wrong side of where the token actually stops (found in play 2026-10-05: stepping toward a wall off
+ * a raised floor dropped the token, then the wall pushed it back onto the floor at ground height).
+ * @returns {object[]|null} The constrained path without its origin, or null if not constrained
+ */
+function constrained(doc, waypoints, constrainOptions) {
+  if (!doc.rendered || constrainOptions?.ignoreWalls) return null;
+  const s = doc._source;
+  const origin = { x: s.x, y: s.y, elevation: s.elevation, width: s.width, height: s.height, shape: s.shape };
+  // Cost is left to core: terrain costs do not move wall collisions.
+  const [path, wasConstrained] = doc.object.constrainMovementPath([origin, ...waypoints],
+    { ...constrainOptions, preview: false, ignoreCost: true });
+  if (!wasConstrained) return null;
+  path.shift();
+  return path;
+}
+
+function applyFloors(doc, changed, options) {
+  if (!isEnabled() || options.isUndo || options.isPaste) return;
+  const scene = doc.parent;
+  if (!scene) return;
+  const floors = floorsOf(scene);
+  if (!floors.length) return;
+
+  // Every interactive route arrives as waypoints, edited here before core reads and freezes them.
+  // A plain position update (a macro, the API) gets the waypoint core would infer for it, so it
+  // takes the same route and keeps its walls.
+  const movement = options.movement?.[doc.id];
+  let requested = movement?.waypoints;
+  if (!requested?.length) {
+    if (("elevation" in changed) || !foundry.documents.TokenDocument._isMovementUpdate(changed)) return;
+    const s = doc._source;
+    requested = [{
+      x: changed.x ?? s.x, y: changed.y ?? s.y,
+      width: changed.width ?? s.width, height: changed.height ?? s.height, shape: changed.shape ?? s.shape,
+      snapped: false, explicit: false, checkpoint: true
+    }];
+  }
+
+  const resolved = resolveWaypoints(doc, requested, floors);
+  const walked = constrained(doc, resolved.waypoints, movement?.constrainOptions);
+  // Stopped before taking a step: core will find the same, and there is nothing to follow.
+  if (walked && !walked.length) return;
+
+  const path = walked ?? resolved.waypoints;
+  const edited = followFloors(doc, path, floors);
+  // Nothing to change: leave the request as made, and core's own wall check reaches the same stop.
+  if (!edited && !resolved.normalized) return;
+
+  const result = edited ?? path;
+  if (movement) movement.waypoints = result;
+  else {
+    options.movement ??= {};
+    options.movement[doc.id] = { waypoints: result };
+  }
+}
+
+function preUpdate(wrapped, changed, options, user) {
+  try {
+    applyFloors(this, changed, options);
+  } catch (err) {
+    // Fail open: the move goes ahead exactly as requested.
+    console.error(`${MODULE_ID} | floor-height: could not follow the floor for "${this.name}".`, err);
+  }
+  return wrapped(changed, options, user);
+}
+
+/* -------------------------------------------- */
+/*  Registration                                */
+/* -------------------------------------------- */
+
+Hooks.once("init", () => {
+  game.settings.register(MODULE_ID, SETTING_ENABLED, {
+    name: "Floor height",
+    hint: "Tokens step up onto Floor Height regions and back down off them.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+    onChange: (value) => {
+      enabledCache = value;
+      invalidate();
+    },
+  });
+
+  // § 2: the region's own elevation range is the solid; § 2.1: whether it casts shadows. Labels come
+  // from lang/en.json.
+  CONFIG.RegionBehavior.dataModels[BEHAVIOR_TYPE] = class FloorHeightRegionBehaviorType
+    extends foundry.data.regionBehaviors.RegionBehaviorType {
+    static defineSchema() {
+      return {
+        castShadows: new foundry.data.fields.BooleanField({
+          initial: false,
+          label: "PF1CS.FloorHeight.CastShadows.Label",
+          hint: "PF1CS.FloorHeight.CastShadows.Hint",
+        }),
+      };
+    }
+  };
+  CONFIG.RegionBehavior.typeIcons[BEHAVIOR_TYPE] = "fa-solid fa-stairs";
+
+  for (const hook of ["createRegion", "updateRegion", "deleteRegion",
+    "createRegionBehavior", "updateRegionBehavior", "deleteRegionBehavior"]) {
+    Hooks.on(hook, invalidate);
+  }
+});
+
+// At setup, after every module's init. The base class, so the edit lands immediately before core's
+// own movement handling whatever subclass PF1 or another module installs.
+Hooks.once("setup", () => {
+  if (!game.modules.get("lib-wrapper")?.active) {
+    console.error(`${MODULE_ID} | floor-height: libWrapper not active; tokens will not follow floors.`);
+    return;
+  }
+  libWrapper.register(MODULE_ID, "foundry.documents.TokenDocument.prototype._preUpdate", preUpdate, "WRAPPER");
+});
+
+/** Console and API surface (pf1-cover-and-sight `api.floorHeight`). */
+export const floorHeightApi = {
+  /** The floor elevation at a point, on the viewed scene unless one is given. */
+  floorAt: (point, scene) => floorAt(point, scene),
+  /** The floor regions on a scene, highest first. */
+  regions: (scene = canvas?.scene) => (scene ? floorsOf(scene).map(({ region, top, castShadows }) =>
+    ({ id: region.id, name: region.name, top, castShadows })) : []),
+  /** Bumped whenever floors may have changed; also announced on the hook below. */
+  get generation() {
+    return generation;
+  },
+  CHANGED_HOOK,
+};

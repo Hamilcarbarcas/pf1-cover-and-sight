@@ -1,0 +1,38 @@
+{
+  "TYPES": {
+    "RegionBehavior": {
+      "pf1-cover-and-sight.floorHeight": "Floor Height"
+    }
+  },
+  "PF1CS": {
+    "FloorHeight": {
+      "CastShadows": {
+        "Label": "Cast Shadows",
+        "Hint": "Walls shadow its top, and it shadows lower ground."
+      }
+    },
+    "Settings": {
+      "PartialCover": {
+        "Name": "Automatic partial cover",
+        "Hint": "Cover with more than half the target visible gives +2 AC instead of +4."
+      },
+      "SoftCoverDowned": {
+        "Name": "Prone and dead creatures: soft cover only if bigger",
+        "Hint": "A prone or dead creature in the way gives soft cover only when larger than the target by the sizes below."
+      },
+      "SoftCoverDownedSizes": {
+        "Name": "Sizes larger for prone or dead soft cover",
+        "Hint": "1 = a Large corpse covers a Medium creature."
+      }
+    },
+    "Wall": {
+      "LineOfEffect": {
+        "Label": "Line of Effect",
+        "Auto": "Auto",
+        "Cover": "Cover only",
+        "None": "None",
+        "Hint": "Auto: blocks attacks if it blocks movement. Cover only: cover, never total cover (bars, grates). None: no cover."
+      }
+    }
+  }
+}
