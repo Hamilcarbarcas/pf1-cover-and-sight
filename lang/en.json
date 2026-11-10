@@ -14,7 +14,27 @@
     "Settings": {
       "PartialCover": {
         "Name": "Automatic partial cover",
-        "Hint": "Cover with more than half the target visible gives +2 AC instead of +4."
+        "Hint": "Cover hiding 20% up to half of the target gives +2 AC. Off: +4."
+      },
+      "ImprovedCover": {
+        "Name": "Automatic improved cover",
+        "Hint": "Cover hiding 90% or more of the target, with line of effect left (an arrow slit), gives +8 AC. Off: +4."
+      },
+      "ThresholdPartial": {
+        "Name": "Partial cover starts at (% hidden)",
+        "Hint": "Average of the four lines. Below this: no cover."
+      },
+      "ThresholdCover": {
+        "Name": "Cover starts at (% hidden)",
+        "Hint": "Average of the four lines."
+      },
+      "ThresholdImproved": {
+        "Name": "Improved cover starts at (% hidden)",
+        "Hint": "Average of the four lines; needs line of effect left."
+      },
+      "ThresholdConcealment": {
+        "Name": "Walls conceal from (% hidden)",
+        "Hint": "Average of the four lines past walls that block sight but not attacks."
       },
       "SoftCoverDowned": {
         "Name": "Prone and dead creatures: soft cover only if bigger",
@@ -23,6 +43,10 @@
       "SoftCoverDownedSizes": {
         "Name": "Sizes larger for prone or dead soft cover",
         "Hint": "1 = a Large corpse covers a Medium creature."
+      },
+      "RelativeIcons": {
+        "Name": "Cover and concealment icons on tokens",
+        "Hint": "While you see through one token, others show blue (cover) or teal (concealment) icons relative to it."
       }
     },
     "Wall": {
@@ -32,6 +56,53 @@
         "Cover": "Cover only",
         "None": "None",
         "Hint": "Auto: blocks attacks if it blocks movement. Cover only: cover, never total cover (bars, grates). None: no cover."
+      }
+    },
+    "MissChance": {
+      "Roll": "Concealment {chance}%: roll",
+      "Result": "Concealment {chance}%: {roll} – {verdict}",
+      "Hit": "hits",
+      "Miss": "misses",
+      "NoPermission": "Only the attacker's owner or the GM can roll this miss chance."
+    },
+    "Dialog": {
+      "Heading": "Cover & Concealment",
+      "CoverLabel": "Cover",
+      "ConcealmentLabel": "Concealment",
+      "Auto": "(auto)",
+      "NoTarget": "No target: total concealment",
+      "IgnoreCover": "Improved Precise Shot: cover ignored",
+      "IgnoreConcealment": "Improved Precise Shot: concealment ignored",
+      "IgnoreMissChance": "Seeking: miss chance ignored",
+      "TotalCover": "The target has total cover: there is no line of effect to it.",
+      "Override": "Attack anyway",
+      "Cancel": "Cancel",
+      "Cover": {
+        "none": "None",
+        "partial": "Partial (+2)",
+        "cover": "Cover (+4)",
+        "improved": "Improved (+8)",
+        "total": "Total"
+      },
+      "Concealment": {
+        "none": "None",
+        "normal": "Concealment (20%)",
+        "total": "Total (50%)"
+      }
+    },
+    "Penalty": {
+      "partial": "Partial cover",
+      "cover": "Cover",
+      "improved": "Improved cover"
+    },
+    "Tag": {
+      "partial": "Partial cover +2",
+      "cover": "Cover +4",
+      "improved": "Improved cover +8",
+      "total": "Total cover",
+      "concealment": {
+        "normal": "Concealment 20%",
+        "total": "Total concealment 50%"
       }
     }
   }

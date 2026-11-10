@@ -11,9 +11,14 @@ globalThis.Hooks = {
   once: (name, fn) => (hooks[name] ??= []).push(fn),
   callAll: () => {},
 };
-globalThis.foundry = { utils: {} };
+class BooleanField {
+  constructor(options) {
+    this.options = options;
+  }
+}
+globalThis.foundry = { utils: {}, data: { regionBehaviors: { RegionBehaviorType: class {} }, fields: { BooleanField } } };
 globalThis.CONST = { WALL_SENSE_TYPES: { NONE: 0, LIMITED: 10, NORMAL: 20 }, WALL_DIRECTIONS: { BOTH: 0, LEFT: 1, RIGHT: 2 } };
-globalThis.CONFIG = { specialStatusEffects: { DEFEATED: "dead" } };
+globalThis.CONFIG = { specialStatusEffects: { DEFEATED: "dead" }, RegionBehavior: { dataModels: {}, typeIcons: {} } };
 const settings = {};
 globalThis.game = {
   modules: { get: () => null },
@@ -36,7 +41,8 @@ globalThis.canvas = {
   grid: { isSquare: true, size: S },
   dimensions: { distancePixels: S / 5, distance: 5 },
   edges: { getEdges: () => new Set(edges) },
-  tokens: { placeables: tokens },
+  tokens: { placeables: tokens, get: (id) => tokens.find((t) => t.id === id) },
+  scene: { id: "scene", regions: [] },
 };
 
 const cover = await import(new URL("../src/cover/cover.mjs", import.meta.url));
@@ -49,6 +55,7 @@ function token(id, i, j, { size = 4, statuses = [], elevation = 0 } = {}) {
     bounds: new Rect(i * S, j * S, S, S),
     actor: { system: { traits: { size: { value: size } } }, statuses: new Set(statuses) },
   };
+  t.document.uuid = `Scene.s.Token.${id}`;
   tokens.push(t);
   return t;
 }
@@ -63,7 +70,20 @@ function edge(id, x0, y0, x1, y1, { move = 20, flags = {} } = {}) {
 const reset = () => {
   edges.length = 0;
   tokens.length = 0;
+  canvas.scene.regions = [];
+  for (const fn of hooks.updateRegion ?? []) fn();
 };
+/** A Floor Height region over cells [i0, i1) × [j0, j1), from 0 to `top`. */
+function floor(id, i0, j0, i1, j1, top) {
+  const [x0, y0, x1, y1] = [i0 * S, j0 * S, i1 * S, j1 * S];
+  canvas.scene.regions.push({
+    id, name: id, elevation: { bottom: 0, top },
+    bounds: new Rect(x0, y0, x1 - x0, y1 - y0),
+    polygons: [{ points: [x0, y0, x1, y0, x1, y1, x0, y1] }],
+    behaviors: [{ type: "pf1-cover-and-sight.floorHeight", disabled: false, system: { castShadows: false } }],
+  });
+  for (const fn of hooks.updateRegion ?? []) fn();
+}
 
 let passed = 0;
 async function test(name, fn) {
@@ -113,8 +133,21 @@ await test("a token in between gives soft cover; a dead Medium one doesn't, by d
   const r = cover.assess(a, t);
   assert.equal(r.cover.grade, "cover");
   assert.equal(r.cover.soft, true);
+  assert.deepEqual(r.cover.softBy, ["Scene.s.Token.B"]);
   b.actor.statuses.add("dead");
   assert.equal(cover.assess(a, t).cover.grade, "none");
+});
+
+await test("a Floor Height region's border is a wall of its height, for cover", () => {
+  const a = token("A", 0, 2);
+  const t = token("T", 6, 2);
+  floor("crate", 4, 0, 5, 6, 10); // a 10 ft crate wall between them, taller than the target
+  assert.equal(cover.assess(a, t).cover.grade, "total");
+  reset();
+  const a2 = token("A", 0, 2);
+  const t2 = token("T", 6, 2, { elevation: 10 });
+  floor("stage", 5, 0, 8, 6, 10); // the target stands on the stage: its own edge hides nothing
+  assert.equal(cover.assess(a2, t2).cover.grade, "none");
 });
 
 await test("same token twice: null", () => {

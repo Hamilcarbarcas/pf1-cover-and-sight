@@ -19,12 +19,38 @@ matching each release tag.
 - **Vault Height**: a token's tallest steppable wall, separate from wall-height's Token Height; only
   a selected token with vision sets wall-height's lighting eye height.
 - **Automatic Token Heights** from each actor's listed height, size, stature, and prone.
-- **Cover between two tokens** (`api.cover.assess`, `api.cover.explain`): corner-to-corner lines
-  as in the rules, judged by height with wall-height; low walls within 30 ft; partial cover when more
-  than half the target shows (setting); total cover with no path past walls that block attacks;
-  soft cover from creatures in the way, with size rules and a setting for prone or dead ones. Walls
-  that block movement block attacks (windows included); a **Line of Effect** field on each wall
-  (Auto, Cover only, None) overrides it.
+- **Icons on tokens:** while you see through one token, every other token you can see shows blue
+  (cover) or teal (concealment) icons relative to it in its top-right corner, apart from its effect icons. Only you see them; a
+  per-player setting turns them off. Totals are drawn inverted. With token vision off, only your targets
+  get icons, relative to your selected token, following targets as they change (live area placement
+  included); the work is spread across frames so selecting a token doesn't stall.
+- **Cover and concealment are settled once an attack's targets are final** (after a template is placed),
+  so splash weapons get their cover penalty against the creature they hit directly; dialog choices
+  you changed still stand. Other modules can name an attack's real target
+  (`api.attack.registerAttackTargets`).
+- **Attack dialog: Cover & Concealment.** Two choices filled in from the targets and overridable: cover
+  goes on the attack roll as a penalty (−2 / −4 / −8), total cover asks before attacking, concealment
+  sets the miss chance; a tag on the card for each. Improved Precise Shot and Seeking lower the
+  defaults for ranged attacks; no target means total concealment.
+- **Miss chance button:** each attack through concealment gets a button among the card's buttons that
+  rolls the percentile when clicked and shows the result on the button (Dice So Nice shown if
+  active). Hook `pf1-cover-and-sight.missChanceRolled` for other modules.
+- **Configurable thresholds:** where partial, cover, and improved cover start, and how much concealing
+  walls must hide, as percent hidden.
+- **Concealment from the scene**, between each attacker and target: total when the attacker can't
+  perceive the target (PF1 Lighting) or PF1 Selective Vision denies it; concealment in dim light seen
+  only by light, or behind walls that hide at least half the target without stopping attacks
+  (curtains, limited-sight vegetation not set to block attacks); none against blindsight or
+  tremorsense. An attacker who perceives an invisible target (see invisibility, blindsight) no longer
+  rolls the 50% miss chance.
+- **Cover between two tokens** (`api.cover.assess`, `api.cover.explain`): the rules' four corner
+  lines, each judged where it touches the target's square, with every wall it crossed projected onto
+  the target's height there (wall-height); the average of the four sets none / partial / cover /
+  improved (20%, 50%, 90%), total cover when no path is left. Creatures in the way count as boxes of
+  their height and give at most cover (soft cover), with size rules and a setting for prone or dead
+  ones. Walls that block movement block attacks (windows included); a **Line of Effect** field on
+  each wall (Auto, Cover only, None) overrides it. Floor Height region borders count as walls of the
+  region's height for cover. Settings for automatic partial and improved cover.
 - **Concealed** condition, normal or total (asked when set by hand; Invisible brings total; a buff's
   `totalConcealment` flag makes it total), and a rolled miss chance on each attack against a
   concealed target. Blind attackers treat every target as totally concealed; Blind-Fight (the

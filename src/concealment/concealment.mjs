@@ -8,7 +8,7 @@ const CONDITION_ID = "concealed";
 const VARIANT_FLAG = "concealedVariant";
 const BUFF_FLAG = "totalConcealment";
 const BLIND_FIGHT_FLAG = "blindFight";
-const MISS_CHANCE = { normal: 20, total: 50 };
+export const MISS_CHANCE = Object.freeze({ normal: 20, total: 50 });
 
 /** Fired with the condition entry before it is registered, so a module can change its art or rules page. */
 export const CONDITION_HOOK = `${MODULE_ID}.concealedCondition`;
@@ -74,17 +74,20 @@ function effectVariant(effect) {
 /**
  * The concealment a creature has: null, "normal" or "total".
  * @param {Actor} actor
+ * @param {{ignoreInvisible?: boolean}} [options]  Leave out invisibility, for an attacker known to
+ *   perceive the creature anyway (see invisibility, blindsight; § 10.11).
  */
-export function concealmentOf(actor) {
+export function concealmentOf(actor, { ignoreInvisible = false } = {}) {
   if (!actor?.statuses?.has(CONDITION_ID)) return null;
-  if (actor.statuses.has("invisible")) return "total";
+  if (!ignoreInvisible && actor.statuses.has("invisible")) return "total";
   let found = null;
   for (const effect of actor.appliedEffects ?? []) {
     if (!effect.statuses?.has(CONDITION_ID)) continue;
+    if (ignoreInvisible && effect.statuses.has("invisible")) continue;
     if (effectVariant(effect) === "total") return "total";
     found = "normal";
   }
-  return found ?? "normal";
+  return found ?? (ignoreInvisible ? null : "normal");
 }
 
 async function promptVariant(actor) {
@@ -132,11 +135,15 @@ async function setConditionWrapper(wrapped, conditionId, enabled, context) {
 /*  Pairwise providers                          */
 /* -------------------------------------------- */
 
-// Concealment that depends on who is looking, such as fog between the two.
-// A provider returns "normal", "total" or null for one attacker token and one target token.
+// Concealment that depends on who is looking, such as fog between the two. A provider returns
+// "normal", "total" or null for one attacker token and one target token, or `{ variant, seen }`,
+// where `seen: true` says the attacker perceives the target (invisibility then doesn't apply).
 const providers = new Map();
 
-/** Register a pairwise provider: `(attackerToken, targetToken) => "normal" | "total" | null`. */
+/**
+ * Register a pairwise provider: `(attackerToken, targetToken) => "normal" | "total" | null`, or
+ * `{ variant, seen }`. Returns a function that unregisters it.
+ */
 export function registerConcealmentProvider(id, provider) {
   providers.set(id, provider);
   return () => providers.delete(id);
@@ -148,14 +155,18 @@ const tokenOf = (t) => t?.object ?? t ?? null;
 
 function pairwise(attackerToken, targetToken) {
   let found = null;
+  let seen = false;
   for (const [id, provider] of providers) {
     try {
-      found = worse(found, normalize(provider(attackerToken, targetToken)));
+      const result = provider(attackerToken, targetToken);
+      const answer = result && typeof result === "object" ? result : { variant: result };
+      if (answer.seen) seen = true;
+      found = worse(found, normalize(answer.variant));
     } catch (err) {
       console.error(`${MODULE_ID} | concealment: provider "${id}" failed`, err);
     }
   }
-  return found;
+  return { variant: found, seen };
 }
 
 /**
@@ -169,9 +180,10 @@ export function concealmentAgainst(attacker, targets, { attackerToken } = {}) {
     : null;
   let worst = null;
   for (const target of targets ?? []) {
-    let variant = blind ? "total" : concealmentOf(target?.actor);
     const toToken = tokenOf(target);
-    if (!blind && fromToken && toToken?.document) variant = worse(variant, pairwise(fromToken, toToken));
+    const pair = !blind && fromToken && toToken?.document ? pairwise(fromToken, toToken) : { variant: null, seen: false };
+    const own = blind ? "total" : concealmentOf(target?.actor, { ignoreInvisible: pair.seen });
+    const variant = worse(own, pair.variant);
     if (variant === "total") return { variant, blind };
     if (variant) worst = variant;
   }
@@ -179,65 +191,43 @@ export function concealmentAgainst(attacker, targets, { attackerToken } = {}) {
 }
 
 /* -------------------------------------------- */
-/*  Miss chance on attack cards                 */
+/*  Miss chance (the card button: attack/miss-chance.mjs) */
 /* -------------------------------------------- */
 
-const hasBlindFight = (actor) =>
+export const hasBlindFight = (actor) =>
   actor?.items?.some((i) => i.hasItemBooleanFlag?.(BLIND_FIGHT_FLAG)
     || (i.type === "feat" && /^blind[- ]fight$/i.test(i.name?.trim() ?? ""))) ?? false;
 
+/** game.i18n when present (tests run without it), else the English fallback. */
+export function loc(key, data, fallback) {
+  const i18n = globalThis.game?.i18n;
+  if (!i18n?.has?.(key)) return fallback;
+  return data ? i18n.format(key, data) : i18n.localize(key);
+}
+
+export const whyOf = (variant, chance, { blind = false, blindFight = false } = {}) =>
+  `${blind ? "attacker is blind" : `${variant} concealment`}; ${chance} or lower misses${blindFight ? "; Blind-Fight rolls twice" : ""}`;
+
 /**
- * The note for one attack. `rolls` are the d% results; Blind-Fight keeps the higher.
+ * The result for one attack. `rolls` are the d% results; Blind-Fight keeps the higher.
  * A result at or under the miss chance misses.
  */
 export function missChanceNote(variant, rolls, { blind = false } = {}) {
   const chance = MISS_CHANCE[variant];
   const result = Math.max(...rolls);
-  const verdict = result <= chance ? "misses" : "hits";
+  const missed = result <= chance;
+  const verdict = missed ? loc("PF1CS.MissChance.Miss", null, "misses") : loc("PF1CS.MissChance.Hit", null, "hits");
   const shown = rolls.length > 1 ? `${rolls.join(", ")} (Blind-Fight)` : `${result}`;
-  const why = blind ? "attacker is blind" : `${variant} concealment`;
-  return `<span data-tooltip="${why}; ${chance} or lower misses">Concealment ${chance}%: ${shown} – ${verdict}</span>`;
-}
-
-async function addConcealmentNotes(actionUse) {
-  if (!actionUse.action?.hasAttack) return;
-  const attacker = actionUse.token?.actor ?? actionUse.actor;
-  const found = concealmentAgainst(attacker, actionUse.shared?.targets, { attackerToken: actionUse.token });
-  if (!found) return;
-  const blindFight = hasBlindFight(attacker);
-
-  for (const chatAttack of actionUse.shared.chatAttacks ?? []) {
-    if (chatAttack.type === "manyshot" || !chatAttack.attack) continue;
-    const rolls = [];
-    for (let i = 0; i < (blindFight ? 2 : 1); i++) rolls.push((await new Roll("1d100").evaluate()).total);
-    chatAttack.effectNotes.push({ text: missChanceNote(found.variant, rolls, found) });
-    // Read by other modules (astora's Mirror Image): an attack lost to concealment.
-    chatAttack.missChance = {
-      variant: found.variant, chance: MISS_CHANCE[found.variant], rolls,
-      missed: Math.max(...rolls) <= MISS_CHANCE[found.variant],
-    };
-    await chatAttack.setEffectNotesHTML();
-  }
-}
-
-// After PF1 builds each attack's effect notes and before it renders them to the card.
-async function addEffectNotesWrapper(wrapped, ...args) {
-  const result = await wrapped(...args);
-  try {
-    await addConcealmentNotes(this);
-  } catch (err) {
-    console.error(`${MODULE_ID} | concealment: could not add the miss chance`, err);
-  }
-  return result;
+  const text = loc("PF1CS.MissChance.Result", { chance, roll: shown, verdict }, `Concealment ${chance}%: ${shown} – ${verdict}`);
+  return `<span data-tooltip="${whyOf(variant, chance, { blind })}">${text}</span>`;
 }
 
 Hooks.once("ready", () => {
   if (!game.modules.get("lib-wrapper")?.active) {
-    console.error(`${MODULE_ID} | concealment: lib-wrapper is required. Feature disabled.`);
+    console.error(`${MODULE_ID} | concealment: lib-wrapper is required for the Concealed prompt.`);
     return;
   }
   libWrapper.register(MODULE_ID, "pf1.documents.actor.ActorPF.prototype.setCondition", setConditionWrapper, "WRAPPER");
-  libWrapper.register(MODULE_ID, "pf1.actionUse.ActionUse.prototype.addEffectNotes", addEffectNotesWrapper, "WRAPPER");
 });
 
 /** Console and API surface (`api.concealment`). */

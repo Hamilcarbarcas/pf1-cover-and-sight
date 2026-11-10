@@ -1,25 +1,27 @@
-// Cover geometry (DESIGN.md § 3.3, § 3.4). Pure: no Foundry globals, so it runs under node.
+// Cover geometry (DESIGN.md § 10.10). Pure: no Foundry globals, so it runs under node.
 //
 // Units: x/y in canvas pixels, heights in scene units (feet), `pxPerFt` converts between them.
 //
 // A wall:     { id, a: {x, y}, b: {x, y}, bottom, top, loe: "block" | "cover" | "none" }
 // A body:     { id, squares: Rect[], bounds: Rect, bottom, top, eye, size, downed }
 // A Rect:     { x, y, width, height }
-// The world:  { walls, creatures, pxPerFt, partialCover, columns, softCover: { downed, downedSizes } }
+// The world:  { walls, creatures, pxPerFt, partialCover, improvedCover, columns,
+//               softCover: { downed, downedSizes }, thresholds?: { partial, cover, improved } }
 
 export const GRADES = Object.freeze(["none", "partial", "cover", "improved", "total"]);
 export const AC = Object.freeze({ none: 0, partial: 2, cover: 4, improved: 8, total: null });
 const RANK = Object.fromEntries(GRADES.map((g, i) => [g, i]));
 
+/** Default average hidden fraction of the four lines at which each grade starts (§ 10.10); settings override. */
+export const THRESHOLDS = Object.freeze({ partial: 0.2, cover: 0.5, improved: 0.9 });
+
 const EPS = 1e-6;
-/** Fraction of the body a wall must hide on one line for that line to count as blocked (§ 3.4.1). */
-export const MIN_BLOCK = 0.1;
-/** C4: low obstacles give cover only within this distance of the target. */
-const LOW_RANGE_FT = 30;
 /** Corners are pulled this far into their square, so walls flush with a token's edge are crossed. */
 const INSET = 0.005;
 /** Soft cover: a creature's footprint is shrunk by this much, so lines grazing a border don't count. */
 const GRAZE = 0.02;
+/** Rays aimed this far (px) either side of a wall's end, to find gaps the samples miss. */
+const NUDGE = 0.5;
 /** PF1 size index: Tiny. */
 const TINY = 2;
 
@@ -40,6 +42,27 @@ export function crossT(p, q, a, b) {
   if (t <= EPS || t >= 1 - EPS || u < -1e-9 || u > 1 + 1e-9) return null;
   return t;
 }
+
+/** Liang–Barsky: the parameter span of p→q inside an axis-aligned box, or null. */
+function clipSegment(p, q, minX, minY, maxX, maxY) {
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  let t0 = 0;
+  let t1 = 1;
+  for (const [pp, qq] of [[-dx, p.x - minX], [dx, maxX - p.x], [-dy, p.y - minY], [dy, maxY - p.y]]) {
+    if (pp === 0) {
+      if (qq < 0) return null;
+      continue;
+    }
+    const r = qq / pp;
+    if (pp < 0) t0 = Math.max(t0, r);
+    else t1 = Math.min(t1, r);
+    if (t0 > t1) return null;
+  }
+  return t1 - t0 > EPS ? [t0, t1] : null;
+}
+
+const clipRect = (p, q, r) => clipSegment(p, q, r.x, r.y, r.x + r.width, r.y + r.height);
 
 /** The corners of a rect, pulled slightly toward its center. */
 export function cornersOf(rect) {
@@ -93,92 +116,67 @@ function unionLength(intervals, lo, hi) {
   return total;
 }
 
+const bodyHeight = (body) => Math.max(body.top - body.bottom, 0.01);
+
+/**
+ * The heights at the contact point (s = 1) hidden by something at fraction `s` of the way there
+ * whose own heights are [bottom, top], seen from `eye`: eye + (z − eye)·s ∈ [bottom, top].
+ */
+const projected = (eye, s, bottom, top) => [eye + (bottom - eye) / s, eye + (top - eye) / s];
+
 /* -------------------------------------------- */
-/*  One line                                    */
+/*  One line (§ 10.10)                          */
 /* -------------------------------------------- */
 
 /**
- * The heights on the target's vertical line at `q` that walls hide from an eye at `p` (height `eye`).
- * Each crossing at t hides the target heights z whose sightline passes the wall within its range:
- * eye·(1−t) + z·t ∈ [bottom, top].
- * @returns {{intervals: number[][], walls: object[]}}
+ * The line from aim point `p` toward target corner `c`, judged where it first touches the target's
+ * square. Returns the contact point, the heights hidden there by each kind of obstacle, and which
+ * walls and creatures did it.
  */
-function hiddenOnLine(p, eye, q, target, walls, world, { lowRule = true } = {}) {
-  const intervals = [];
-  const hit = [];
-  const length = Math.hypot(q.x - p.x, q.y - p.y);
-  const half = target.bottom + (target.top - target.bottom) / 2;
+function judgeLine(p, eye, c, square, target, { walls, creatures }) {
+  const span = clipRect(p, c, square);
+  const tContact = span ? span[0] : 1;
+  const contact = { x: p.x + (c.x - p.x) * tContact, y: p.y + (c.y - p.y) * tContact };
+  const strong = [];
+  const weak = [];
+  const wallIds = [];
+  const creatureIds = [];
+
   for (const wall of walls) {
-    const t = crossT(p, q, wall.a, wall.b);
-    if (t === null) continue;
-    if (wall.top <= half) {
-      // C4: a low wall covers only within 30 ft of the target, and not when the attacker is closer to it.
-      if (lowRule) {
-        const toTarget = ((1 - t) * length) / world.pxPerFt;
-        const toAttacker = (t * length) / world.pxPerFt;
-        if (toTarget > LOW_RANGE_FT || toAttacker < toTarget) continue;
-      }
-      // § 3.4.1: one that counts hides the body up to its top, seen level, whatever the attacker's eye.
-      intervals.push([wall.bottom, wall.top]);
-      hit.push(wall);
-      continue;
-    }
-    const lo = (wall.bottom - eye * (1 - t)) / t;
-    const hi = (wall.top - eye * (1 - t)) / t;
-    intervals.push([lo, hi]);
-    hit.push(wall);
+    const t = crossT(p, c, wall.a, wall.b);
+    // Up to the contact, plus a hair: a wall flush with the square's edge sits right on it.
+    if (t === null || t > tContact + 1e-3) continue;
+    const s = Math.min(t / tContact, 1);
+    if (s <= EPS) continue;
+    (wall.loe === "block" ? strong : weak).push(projected(eye, s, wall.bottom, wall.top));
+    wallIds.push(wall.id);
   }
-  return { intervals, walls: hit };
-}
 
-const bodyHeight = (body) => Math.max(body.top - body.bottom, 0.01);
-
-/** Fraction of the target's height visible on the line p→q. */
-function exposedOnLine(p, eye, q, target, walls, world, options) {
-  const { intervals } = hiddenOnLine(p, eye, q, target, walls, world, options);
-  return 1 - unionLength(intervals, target.bottom, target.bottom + bodyHeight(target)) / bodyHeight(target);
-}
-
-/** C1/C2: does a wall block this RAW line? */
-function lineBlocked(p, eye, q, target, walls, world, options) {
-  const { intervals, walls: hit } = hiddenOnLine(p, eye, q, target, walls, world, options);
-  const hidden = unionLength(intervals, target.bottom, target.bottom + bodyHeight(target));
-  return { blocked: hidden >= MIN_BLOCK * bodyHeight(target), walls: hit };
-}
-
-/** C5: does a creature stand in this RAW line? Heights run from the eye to the target's middle. */
-function softOnLine(p, eye, q, target, creatures) {
-  const mid = target.bottom + bodyHeight(target) / 2;
-  for (const c of creatures) {
-    const r = c.bounds;
+  for (const creature of creatures) {
+    const r = creature.bounds;
     const gx = r.width * GRAZE;
     const gy = r.height * GRAZE;
-    const span = clipSegment(p, q, r.x + gx, r.y + gy, r.x + r.width - gx, r.y + r.height - gy);
-    if (!span) continue;
-    const z0 = eye + span[0] * (mid - eye);
-    const z1 = eye + span[1] * (mid - eye);
-    if (Math.max(z0, z1) >= c.bottom && Math.min(z0, z1) <= c.top) return c;
+    const inside = clipSegment(p, contact, r.x + gx, r.y + gy, r.x + r.width - gx, r.y + r.height - gy);
+    if (!inside) continue;
+    const s0 = Math.max(inside[0], EPS);
+    const s1 = Math.max(inside[1], EPS);
+    // Each end of the projection is monotonic in s, so the union over the span is its two ends' hull.
+    const [a0, b0] = projected(eye, s0, creature.bottom, creature.top);
+    const [a1, b1] = projected(eye, s1, creature.bottom, creature.top);
+    weak.push([Math.min(a0, a1), Math.max(b0, b1)]);
+    creatureIds.push(creature.id);
   }
-  return null;
-}
 
-/** Liang–Barsky: the parameter span of p→q inside an axis-aligned box, or null. */
-function clipSegment(p, q, minX, minY, maxX, maxY) {
-  const dx = q.x - p.x;
-  const dy = q.y - p.y;
-  let t0 = 0;
-  let t1 = 1;
-  for (const [pp, qq] of [[-dx, p.x - minX], [dx, maxX - p.x], [-dy, p.y - minY], [dy, maxY - p.y]]) {
-    if (pp === 0) {
-      if (qq < 0) return null;
-      continue;
-    }
-    const r = qq / pp;
-    if (pp < 0) t0 = Math.max(t0, r);
-    else t1 = Math.min(t1, r);
-    if (t0 > t1) return null;
-  }
-  return t1 - t0 > EPS ? [t0, t1] : null;
+  const lo = target.bottom;
+  const hi = target.bottom + bodyHeight(target);
+  const h = bodyHeight(target);
+  return {
+    from: p, to: c, contact,
+    hiddenStrong: unionLength(strong, lo, hi) / h,
+    hidden: unionLength([...strong, ...weak], lo, hi) / h,
+    walls: wallIds,
+    creatures: creatureIds,
+  };
 }
 
 /* -------------------------------------------- */
@@ -205,18 +203,56 @@ export function softCoverers(attacker, target, world) {
 }
 
 /* -------------------------------------------- */
-/*  Line of effect                              */
+/*  Line of effect (C8)                         */
 /* -------------------------------------------- */
 
-/** C8: is any part of the target reachable from any part of the attacker, past walls that block line of effect? */
+/** Fraction of the target's height visible at `q` from `p`, past `walls`, in plain perspective. */
+function exposedAt(p, eye, q, target, walls) {
+  const intervals = [];
+  for (const wall of walls) {
+    const t = crossT(p, q, wall.a, wall.b);
+    if (t !== null) intervals.push(projected(eye, t, wall.bottom, wall.top));
+  }
+  return 1 - unionLength(intervals, target.bottom, target.bottom + bodyHeight(target)) / bodyHeight(target);
+}
+
+/** Points in the target's footprint reached by rays aimed just past each wall end (gaps, slits). */
+function gapProbes(p, target, walls) {
+  const out = [];
+  const reach = 4 * Math.hypot(target.bounds.width, target.bounds.height)
+    + Math.hypot(target.bounds.x - p.x, target.bounds.y - p.y);
+  for (const wall of walls) {
+    for (const end of [wall.a, wall.b]) {
+      const dx = end.x - p.x;
+      const dy = end.y - p.y;
+      const len = Math.hypot(dx, dy);
+      if (len < EPS) continue;
+      const nx = -dy / len;
+      const ny = dx / len;
+      for (const side of [-NUDGE, NUDGE]) {
+        const aim = { x: end.x + nx * side, y: end.y + ny * side };
+        const far = { x: p.x + ((aim.x - p.x) / len) * reach, y: p.y + ((aim.y - p.y) / len) * reach };
+        for (const square of target.squares) {
+          const span = clipRect(p, far, square);
+          if (!span) continue;
+          const t = (span[0] + span[1]) / 2;
+          out.push({ x: p.x + (far.x - p.x) * t, y: p.y + (far.y - p.y) * t });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Is any part of the target reachable from any part of the attacker past walls that block line of effect? */
 export function hasLineOfEffect(attacker, target, world) {
-  const walls = effectWalls(world.walls);
+  const walls = effectWalls(world.walls ?? []);
   if (!walls.length) return true;
   const from = [...aimPoints(attacker), ...attacker.squares.map(centerOf)];
-  const to = columnsOf(target, world.columns ?? 4);
+  const columns = columnsOf(target, world.columns ?? 4);
   for (const p of from) {
-    for (const q of to) {
-      if (exposedOnLine(p, attacker.eye, q, target, walls, world, { lowRule: false }) > EPS) return true;
+    for (const q of [...columns, ...gapProbes(p, target, walls)]) {
+      if (exposedAt(p, attacker.eye, q, target, walls) > EPS) return true;
     }
   }
   return false;
@@ -226,25 +262,38 @@ export function hasLineOfEffect(attacker, target, world) {
 /*  The grade                                   */
 /* -------------------------------------------- */
 
-/** Mean visible fraction of the target from one eye point (§ 3.4). */
-function exposureFrom(p, eye, target, walls, world, options) {
-  const columns = columnsOf(target, world.columns ?? 4);
-  let sum = 0;
-  for (const q of columns) sum += exposedOnLine(p, eye, q, target, walls, world, options);
-  return columns.length ? sum / columns.length : 1;
+/** The grade an average hidden fraction earns, before line of effect. */
+export function gradeFor(hidden, world) {
+  const t = { ...THRESHOLDS, ...(world.thresholds ?? {}) };
+  if (hidden >= t.improved && world.improvedCover !== false) return "improved";
+  if (hidden >= t.cover) return "cover";
+  if (hidden >= t.partial) return world.partialCover !== false ? "partial" : "cover";
+  return "none";
 }
 
-function hardGrade(blocked, exposure, world) {
-  if (!blocked) return "none";
-  return (world.partialCover !== false) && exposure > 0.5 ? "partial" : "cover";
-}
-
-const better = (a, b) => (RANK[a.grade] - RANK[b.grade]) || (b.exposure - a.exposure);
+const mean = (lines, key) => lines.reduce((sum, l) => sum + l[key], 0) / (lines.length || 1);
+const maxRank = (a, b) => (RANK[a] >= RANK[b] ? a : b);
+const minRank = (a, b) => (RANK[a] <= RANK[b] ? a : b);
 
 /**
- * The attacker's best result against the target (§ 3.3): ranged and reach pick the best corner and
- * target square; adjacent melee lets any wall on any corner-to-corner line count (C2), each side
- * picking a square (C6).
+ * One set of lines graded. Walls that block line of effect count in full; "Cover only" walls and
+ * creatures can raise the grade at most to cover (soft cover, bars).
+ */
+function gradeLines(lines, world) {
+  const hidden = mean(lines, "hidden");
+  const strong = gradeFor(mean(lines, "hiddenStrong"), world);
+  const grade = maxRank(strong, minRank(gradeFor(hidden, world), "cover"));
+  return { grade, hidden, soft: RANK[grade] > RANK[strong] && lines.some((l) => l.creatures.length) };
+}
+
+const better = (a, b) => (RANK[a.grade] - RANK[b.grade]) || (a.hidden - b.hidden);
+const worse = (a, b) => -better(a, b);
+
+/**
+ * The attacker's result against the target. Ranged and reach: the attacker picks its best corner
+ * and the target's most favorable square; the four lines to that square's corners are averaged.
+ * Adjacent melee (C2): every corner of the attacker's square counts, so its worst corner decides;
+ * each side picks a square (C6); creatures don't count.
  * @param {object} attacker  body
  * @param {object} target    body
  * @param {object} world
@@ -253,48 +302,55 @@ const better = (a, b) => (RANK[a.grade] - RANK[b.grade]) || (b.exposure - a.expo
 export function assessCover(attacker, target, world, { mode = "ranged" } = {}) {
   const walls = coverWalls(world.walls ?? []);
   const lineOfEffect = hasLineOfEffect(attacker, target, world);
+  const melee = mode === "melee";
+  const scene = { walls, creatures: melee ? [] : softCoverers(attacker, target, world) };
+  const judge = (p, square) => cornersOf(square).map((c) => judgeLine(p, attacker.eye, c, square, target, scene));
   let best = null;
 
-  if (mode === "melee") {
-    const options = { lowRule: false };
+  if (melee) {
     for (const own of attacker.squares) {
-      const corners = cornersOf(own);
-      const exposure = Math.max(...corners.map((p) => exposureFrom(p, attacker.eye, target, walls, world, options)));
       for (const square of target.squares) {
-        const lines = [];
-        for (const p of corners) {
-          for (const q of cornersOf(square)) {
-            const { blocked, walls: hit } = lineBlocked(p, attacker.eye, q, target, walls, world, options);
-            lines.push({ from: p, to: q, blocked, soft: null, walls: hit.map((w) => w.id) });
-          }
+        let worst = null;
+        for (const p of cornersOf(own)) {
+          const lines = judge(p, square);
+          const result = { ...gradeLines(lines, world), point: p, square, lines };
+          if (!worst || worse(result, worst) < 0) worst = result;
         }
-        const grade = hardGrade(lines.some((l) => l.blocked), exposure, world);
-        const result = { grade, exposure, soft: false, point: centerOf(own), square, lines };
-        if (!best || better(result, best) < 0) best = result;
+        if (!best || better(worst, best) < 0) best = worst;
       }
     }
   } else {
-    const creatures = softCoverers(attacker, target, world);
     for (const p of aimPoints(attacker)) {
-      const exposure = exposureFrom(p, attacker.eye, target, walls, world);
       for (const square of target.squares) {
-        const lines = cornersOf(square).map((q) => {
-          const { blocked, walls: hit } = lineBlocked(p, attacker.eye, q, target, walls, world);
-          const soft = softOnLine(p, attacker.eye, q, target, creatures);
-          return { from: p, to: q, blocked, soft: soft?.id ?? null, walls: hit.map((w) => w.id) };
-        });
-        const hard = hardGrade(lines.some((l) => l.blocked), exposure, world);
-        const soft = lines.some((l) => l.soft);
-        const grade = soft && RANK.cover > RANK[hard] ? "cover" : hard;
-        const result = { grade, exposure, soft: soft && grade === "cover" && hard !== "cover", point: p, square, lines };
+        const lines = judge(p, square);
+        const result = { ...gradeLines(lines, world), point: p, square, lines };
         if (!best || better(result, best) < 0) best = result;
       }
     }
   }
 
-  if (!best) best = { grade: "none", exposure: 1, soft: false, point: null, square: null, lines: [] };
+  if (!best) best = { grade: "none", hidden: 0, soft: false, point: null, square: null, lines: [] };
   const grade = lineOfEffect ? best.grade : "total";
-  return { ...best, grade, ac: AC[grade], lineOfEffect, mode };
+  return { ...best, grade, ac: AC[grade], exposure: 1 - best.hidden, lineOfEffect, mode };
+}
+
+/**
+ * Concealment from walls (§ 10.11, K1): the same four lines, judged the same way, against walls that
+ * block sight but not attacks. The attacker picks its corner and the target's square. Returns the
+ * least average hidden fraction, 0 to 1.
+ */
+export function obscuredBy(attacker, target, walls) {
+  if (!walls.length) return 0;
+  const scene = { walls: walls.map((w) => ({ ...w, loe: "block" })), creatures: [] };
+  let best = 1;
+  for (const p of aimPoints(attacker)) {
+    for (const square of target.squares) {
+      const lines = cornersOf(square).map((c) => judgeLine(p, attacker.eye, c, square, target, scene));
+      best = Math.min(best, mean(lines, "hidden"));
+      if (best === 0) return 0;
+    }
+  }
+  return best;
 }
 
 /** Are two bodies' footprints touching (adjacent or overlapping), within `reachFt` vertically? */

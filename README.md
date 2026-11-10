@@ -38,7 +38,10 @@
   - [How it is worked out](#how-it-is-worked-out)
   - [Which walls count](#which-walls-count)
 - [Concealment](#concealment)
+  - [Concealment from the scene](#concealment-from-the-scene)
   - [Miss chance on attack cards](#miss-chance-on-attack-cards)
+- [Icons on tokens](#icons-on-tokens)
+- [In the attack dialog](#in-the-attack-dialog)
 - [Token heights](#token-heights)
   - [Vault height](#vault-height)
   - [Automatic token heights](#automatic-token-heights)
@@ -50,6 +53,8 @@
   - [Tile options API](#tile-options-api)
   - [Cover API](#cover-api)
   - [Concealment API](#concealment-api)
+  - [Attack API](#attack-api)
+  - [Icons API](#icons-api)
   - [Token heights API](#token-heights-api)
   - [For other modules](#for-other-modules)
 
@@ -346,36 +351,50 @@ token icons come next.
 
 ### How it is worked out
 
-- **Lines, as in the rules.** For ranged attacks and reach, lines run from a corner of the
-  attacker's square to the corners of the target's square, and the attacker gets the best corner. A
-  big target counts its most exposed square. If any line passes a wall, the target has cover. Against
-  an adjacent target in melee, any wall on any corner-to-corner line gives cover.
-- **Heights.** With wall-height, each line looks from the attacker's eyes at the target's whole
-  height, so a creature on a balcony or flying over a wall is judged by what actually stands in the
-  way. A **low wall** (no higher than half the target) gives cover only within 30 ft of the target,
-  and not to an attacker closer to it than the target is; when it counts, it hides the target up to
-  its own top.
-- **How much shows.** More than half the target visible past the cover gives **partial cover** (+2)
-  instead of cover (+4); a setting turns this off.
-- **Total cover.** No straight path from any part of the attacker to any part of the target past
-  walls that block attacks.
-- **Creatures in the way** give **soft cover** (+4) against ranged attacks and reach, not adjacent
-  melee. Not counted: Tiny or smaller creatures, creatures more than one size smaller than the target,
-  and (setting) prone or dead creatures unless they are larger than the target.
-- **Improved cover** (+8) is not worked out; set it by hand when the dialog arrives.
+- **Four lines.** For ranged attacks and reach, lines run from a corner of the attacker's square to
+  the four corners of the target's square. The attacker gets its best corner, and against a big
+  target its most favorable square. Each line is judged only up to where it first touches the
+  target's square.
+- **How much each line hides.** Where a line touches the target's square, every wall it crossed is
+  projected from the attacker's eyes onto the target's height there: a wall close to the target
+  hides almost its own height of it, a wall near the attacker hides little, and a wall with a gap
+  under it (a window's lintel) hides only the part it covers. With wall-height off, every wall is
+  full height.
+- **The average of the four lines** sets the grade:
+
+  | Hidden (average) | Cover |
+  | --- | --- |
+  | under 20% | none |
+  | 20% to under 50% | **partial** (+2 AC) |
+  | 50% to under 90% | **cover** (+4 AC) |
+  | 90% or more | **improved** (+8 AC) |
+
+  So a wall corner blocking one line of four (25%) is partial, and a 3 ft wall right in front of a
+  4 ft creature is cover. Settings turn partial and improved off (each becomes cover).
+- **Total cover:** no straight path from any part of the attacker to any part of the target past
+  walls that block attacks. A gap of any width counts as a path, so an arrow slit leaves the archer
+  behind it improved cover, not total.
+- **Creatures in the way** count as boxes of their own height, against ranged attacks and reach (not
+  adjacent melee), and give at most cover (+4): **soft cover**. Not counted: Tiny or smaller
+  creatures, creatures more than one size smaller than the target, and (setting) prone or dead
+  creatures unless they are larger than the target.
+- **Adjacent melee:** every corner of the attacker's square counts, so its worst corner decides (the
+  rules let any line give cover in melee). Each side picks its most favorable square.
 
 ### Which walls count
 
 A wall that **blocks movement** blocks attacks: a solid wall, and also a window, which you see through
 but can't shoot through (total cover while still seen). A wall that blocks only sight (a curtain)
-gives no cover. Open doors give none. Solid tiles count like walls.
+gives no cover. Open doors give none. Solid tiles count like walls, and so does the border of every
+[Floor Height](#floor-height) region, from the region's bottom to its top (for cover only: it still
+doesn't block sight or movement).
 
 Each wall gets a **Line of Effect** field in its configuration, under Movement:
 
 | Line of Effect | Does |
 | --- | --- |
 | **Auto** (default) | Blocks attacks if it blocks movement. |
-| **Cover only** | Gives cover but never total cover: bars, grates, a portcullis. |
+| **Cover only** | Gives cover, never more (no improved or total): bars, grates, a portcullis. |
 | **None** | Gives no cover. |
 
 ## Concealment
@@ -383,14 +402,37 @@ Each wall gets a **Line of Effect** field in its configuration, under Movement:
 A **Concealed** condition, normal (20% miss chance) or total (50%).
 
 - **Turning it on by hand** asks which. The choice shows in the effect's name: *Concealed (Total)*.
-- **Invisible** creatures are always totally concealed (Invisible brings Concealed with it).
+- **Invisible** creatures are totally concealed (Invisible brings Concealed with it), except from an
+  attacker who perceives them anyway: see invisibility, blindsight, tremorsense (see below).
 - **A buff** that grants Concealed is normal unless the buff has the boolean flag `totalConcealment`
   (Advanced tab → Boolean Flags).
 
+### Concealment from the scene
+
+Concealment between two tokens is also worked out from where they stand, against the attacker's
+own senses:
+
+- **Can't perceive it at all:** total concealment. Out of sight range, in darkness without
+  darkvision, invisible without see invisibility, behind a curtain, or hidden from that observer by
+  PF1 Selective Vision (Stealth).
+- **Dim light,** seen only by light (no darkvision reaching it): concealment. Low-light vision counts
+  through PF1 Lighting's own light levels. The light level is the one most of the target is in.
+- **Behind walls that hide but don't stop attacks:** concealment, when such walls hide at least half
+  the target, judged with the same four lines as cover. A curtain or illusory wall (blocks sight,
+  not movement), or vegetation drawn as limited sight with Line of Effect set to None or Cover only.
+  Never in adjacent melee.
+- **Blindsight or tremorsense** reaching the target: no concealment from any of these, and
+  invisibility doesn't count.
+
+Perception needs PF1 Lighting and an attacker token with vision turned on. Without either (a GM's
+NPC with vision off, say), only walls count, and invisibility stays total concealment.
+
 ### Miss chance on attack cards
 
-When you attack a concealed target, each attack gets a rolled miss chance in its notes:
-*Concealment 20%: 37 – hits*. A roll at or under the chance misses.
+When you attack through concealment, each attack on the card gets a **Concealment 20%: roll** button
+with its other buttons (50% for total concealment). Click it once the attack hits: it rolls
+percentile and the button shows the result, *Concealment 20%: 37 – hits*. A roll at or under the
+chance misses. The attacker's owner or the GM can roll it.
 
 - A **blinded** attacker treats every target as totally concealed.
 - **Blind-Fight** rolls twice and keeps the higher roll. A feature counts as Blind-Fight if it has the
@@ -398,6 +440,60 @@ When you attack a concealed target, each attack gets a rolled miss chance in its
 - With several concealed targets, the worst concealment applies.
 - Other modules can add concealment that depends on who is attacking (fog between the two, say); see
   [Concealment API](#concealment-api).
+
+## Icons on tokens
+
+While you see through a single token (you control one with vision, or as a player you have only one
+token seeing), every other token you can see shows its cover and concealment **against that token**,
+as icons in its **top-right corner**, apart from its buff and condition icons (top left), since they
+describe a relationship between two tokens rather than the creature itself:
+
+| Icon | Means |
+| --- | --- |
+| Blue half shield | Partial cover |
+| Blue shield | Cover (also soft cover) |
+| Blue shield with a plus | Improved cover |
+| Blue shield struck through, on black | Total cover (seen but can't be attacked, as through a window) |
+| Teal eye, low vision | Concealment |
+| Teal eye struck through, on black | Total concealment (shown only when the token is drawn at all) |
+
+Totals are drawn inverted, the color on a black square, so they stand out. They're not buffs or
+effects, and only you see them. Adjacent tokens use the melee rules, others the ranged ones. With
+several tokens selected (or none, as GM), nothing is shown. The icons update a moment after anything
+moves or changes: tokens, walls and doors, lights, regions, conditions and buffs.
+
+**With the scene's token vision off,** the token you have selected (one, with or without vision) is
+the one they're relative to, and only the tokens you **target** get icons. They follow your targets
+as they change, including while you move an area into place with live targeting on.
+**Cover and concealment icons on tokens** (a setting for each player) turns them off.
+
+## In the attack dialog
+
+Every action with an attack roll gets a **Cover & Concealment** group in its dialog, with two
+choices filled in from the targets:
+
+- **Cover:** None, Partial (+2), Cover (+4), Improved (+8), or Total.
+- **Concealment:** None, Concealment (20%), or Total (50%).
+
+The worked-out choice is marked *(auto)*; hover the heading for why, one line per target. Change
+either to override it. With several targets, the worst of each is chosen. A choice you leave alone
+is worked out again once the attack's targets are final, after a template is placed: a thrown splash
+weapon is judged against the creature it hits directly. With **no target**,
+concealment starts at Total (you're attacking a square). Combat maneuvers show only concealment,
+since cover adds to AC, not CMD.
+
+- **Cover** goes on the attack roll as a penalty, *−4 [Cover]*, so the total compares straight against
+  the target's normal AC, critical confirmations included.
+- **Total cover** asks before attacking (there's no line of effect), with **Attack anyway** or
+  **Cancel**.
+- **Concealment** sets the miss chance button on the card (none for None).
+- The card shows a tag for each: *Cover +4*, *Concealment 20%*.
+- **Improved Precise Shot** (boolean flags `ignoreCoverRanged`, `ignoreConcealmentRanged`, or a feat
+  by that name): ranged attacks start with less than total cover and concealment at None. A
+  **Seeking** weapon (flag `ignoreMissChance`, set by PF1 Magic Equipment, or "seeking" in its name)
+  starts concealment at None.
+- An attack with no dialog (shift-click, NPC auto-rolls) uses the worked-out choices; total cover
+  doesn't ask.
 
 ## Token heights
 
@@ -442,9 +538,15 @@ edited. An actor whose height can't be worked out keeps whatever its tokens had.
 | **Minimum height to see** | 0 | Ground behind a low wall shows once a token can see this high (ft) above it. 0 means the ground itself must be in sight. |
 | **Floor height** | On | Off stops tokens following floors. Regions keep their behavior and pick it up again when it is turned back on. |
 | **Tile hover fade** | On | Off stops overhead tiles fading when the pointer rests on them. |
-| **Automatic partial cover** | On | More than half the target visible past cover gives +2 AC instead of +4. |
+| **Automatic partial cover** | On | Cover hiding 20% up to half of the target gives +2 AC. Off: +4. |
+| **Automatic improved cover** | On | Cover hiding 90% or more of the target, with line of effect left (an arrow slit), gives +8 AC. Off: +4. |
+| **Partial cover starts at (% hidden)** | 20 | Average of the four lines; below this, no cover. |
+| **Cover starts at (% hidden)** | 50 | |
+| **Improved cover starts at (% hidden)** | 90 | Needs line of effect left. |
+| **Walls conceal from (% hidden)** | 50 | Past walls that block sight but not attacks. |
 | **Prone and dead creatures: soft cover only if bigger** | On | A prone or dead creature in the way gives soft cover only when larger than the target (by the next setting). |
 | **Sizes larger for prone or dead soft cover** | 1 | 1 means a Large corpse covers a Medium creature. |
+| **Cover and concealment icons on tokens** | On | Per player. Blue and teal icons on tokens, relative to the token you see through. |
 | **Automatic Token Heights** | On | Works out Token Height and Vault Height from each actor's sheet. |
 | **Default Medium Creature Height (ft)** | 6 | The height of a Medium tall creature with no listed height. |
 
@@ -550,15 +652,18 @@ api.tileOptions.solidWallStats();
 // Cover of the target against the selected token. mode: "auto" (melee rules if adjacent, ranged
 // otherwise), "melee", "ranged", or "reach".
 const r = api.cover.assess(canvas.tokens.controlled[0], [...game.user.targets][0], { mode: "auto" });
-r.cover.grade;          // "none" | "partial" | "cover" | "total"
-r.cover.ac;             // 0, 2, 4, or null for total
+r.cover.grade;          // "none" | "partial" | "cover" | "improved" | "total"
+r.cover.ac;             // 0, 2, 4, 8, or null for total
 r.cover.soft;           // the cover comes from a creature in the way
-r.cover.exposure;       // how much of the target shows, 0 to 1
+r.cover.softBy;         // those creatures' token uuids
+r.cover.hidden;         // the four lines' average hidden fraction, 0 to 1
+r.cover.lines;          // each line: from, to, contact, hidden, walls, creatures
 r.cover.lineOfEffect;   // false means total cover
-r.concealment.grade;    // "none" | "normal" | "total" (the target's own, and fog)
+r.concealment.grade;    // "none" | "normal" | "total": the target's own, the scene's, fog
 
-// The same, drawn on the map: the chosen corner (white), target square (blue), and lines
-// (green clear, red wall, orange creature). Logged to the console too.
+// The same, drawn on the map: the chosen corner (white), the target square (blue), and each line
+// up to where it touches the square, with how much it hides there (green under 20%, yellow partial,
+// red 50% or more). Logged to the console too.
 api.cover.explain(canvas.tokens.controlled[0], [...game.user.targets][0]);
 api.cover.clearExplain();
 ```
@@ -572,15 +677,43 @@ api.concealment.concealmentOf(actor);
 // The worst concealment among the targets, as this attacker sees them: { variant, blind } or null.
 api.concealment.concealmentAgainst(attackerActor, targets, { attackerToken });
 
-// Concealment that depends on the pair: (attackerToken, targetToken) => "normal" | "total" | null.
-// Returns a function that unregisters it. Register from `setup` on.
+// Concealment that depends on the pair: (attackerToken, targetToken) => "normal" | "total" | null,
+// or { variant, seen } where seen: true means the attacker perceives the target (invisibility then
+// doesn't count). Returns a function that unregisters it. Register from `setup` on.
 const off = api.concealment.registerConcealmentProvider("my-module.fog", (attacker, target) => null);
+
+// This module's own scene check for one pair: { variant, seen }.
+api.concealment.sceneConcealment(canvas.tokens.controlled[0], [...game.user.targets][0]);
 ```
 
-Each attack that rolled a miss chance carries `chatAttack.missChance` (`{ variant, chance, rolls,
-missed }`) for other modules to read. To give the Concealed condition your own art or rules page,
+Each attack with a miss chance carries `chatAttack.missChance` (`{ variant, chance, blindFight,
+pending: true }`) when the card is made. When the button is rolled, the card's
+`flags.pf1-cover-and-sight.missChance.<attack index>` gets `{ variant, chance, rolls, missed }` and the
+hook `pf1-cover-and-sight.missChanceRolled` fires with `(message, attackIndex, outcome)`. To give the Concealed condition your own art or rules page,
 listen for `pf1-cover-and-sight.concealedCondition`, which is called with the condition's entry
 (`texture`, `journal`, ...) during PF1's init, just before it is registered.
+
+### Attack API
+
+```js
+// What the dialog would fill in for a use: { cover, concealment, reasons, noTarget }.
+api.attack.defaultsFor(actionUse);
+
+// Which of a use's targets its attack roll is really against (a splash weapon's direct hit), once the
+// targets are final: return Token[] (empty: no creature attacked), or null when it isn't yours.
+api.attack.registerAttackTargets("my-module.splash", (actionUse) => null);
+// The dialog's form keys, and where the choice lands: actionUse.shared[api.attack.SHARED_KEY]
+// = { cover, concealment, chosen }.
+api.attack.FORM_COVER; api.attack.FORM_CONCEALMENT;
+```
+
+### Icons API
+
+```js
+api.icons.viewer();    // the token this client sees through, or null
+api.icons.current();   // what's shown: { tokenId: [{ kind: "cover" | "concealment", grade }] }
+api.icons.refresh();   // work them out again now
+```
 
 ### Token heights API
 

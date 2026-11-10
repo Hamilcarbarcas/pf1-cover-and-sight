@@ -99,6 +99,18 @@ await test("concealmentAgainst: a pairwise provider is worse-of with the target'
   assert.equal(concealment.concealmentAgainst(actor([]), [target], { attackerToken }), null);
 });
 
+await test("a provider that says the attacker perceives the target waives invisibility, not other concealment", () => {
+  const attackerToken = { document: {} };
+  const invisibleEffect = { statuses: new Set(["invisible", "concealed"]), flags: {}, parent: null };
+  const target = { document: {}, actor: actor(["concealed", "invisible"], [invisibleEffect]) };
+  const off = concealment.registerConcealmentProvider("sees", () => ({ variant: null, seen: true }));
+  assert.equal(concealment.concealmentAgainst(actor([]), [target], { attackerToken }), null);
+  const blurred = { document: {}, actor: actor(["concealed", "invisible"], [invisibleEffect, effect()]) };
+  assert.deepEqual(concealment.concealmentAgainst(actor([]), [blurred], { attackerToken }), { variant: "normal", blind: false });
+  off();
+  assert.deepEqual(concealment.concealmentAgainst(actor([]), [target], { attackerToken }), { variant: "total", blind: false });
+});
+
 /* ---- the note --------------------------------------------------------------- */
 
 await test("missChanceNote: at or under the chance misses; Blind-Fight keeps the higher", () => {

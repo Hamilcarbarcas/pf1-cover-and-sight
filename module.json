@@ -59,6 +59,9 @@
   "esmodules": [
     "src/pf1-cover-and-sight.mjs"
   ],
+  "styles": [
+    "src/styles/pf1-cover-and-sight.css"
+  ],
   "languages": [
     {
       "lang": "en",

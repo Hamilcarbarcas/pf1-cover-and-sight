@@ -3,6 +3,7 @@
 
 import { MODULE_ID } from "../const.mjs";
 import { edgeBounds, tokenHeights } from "../heights/wall-height.mjs";
+import { floorRegions } from "../floor-height/floor-height.mjs";
 
 /** Per-wall override in Wall Config (§ 3.2, Q8): "auto", "cover", or "none". */
 export const LOE_FLAG = "lineOfEffect";
@@ -44,6 +45,50 @@ export function wallsBetween(a, b) {
     if (loe === "none") continue;
     const { bottom, top } = edgeBounds(edge);
     out.push({ id: edge.id, a: { x: edge.a.x, y: edge.a.y }, b: { x: edge.b.x, y: edge.b.y }, bottom, top, loe });
+  }
+  out.push(...floorEdges(rect));
+  return out;
+}
+
+/**
+ * Walls that hide what's behind them without stopping attacks (§ 10.11): curtains, illusory walls,
+ * vegetation drawn as limited sight. Sight-restricting, not blocking line of effect from `a`, and not
+ * waived by a proximity threshold.
+ */
+export function concealingWallsBetween(a, b) {
+  const minX = Math.min(a.bounds.x, b.bounds.x);
+  const minY = Math.min(a.bounds.y, b.bounds.y);
+  const maxX = Math.max(a.bounds.x + a.bounds.width, b.bounds.x + b.bounds.width);
+  const maxY = Math.max(a.bounds.y + a.bounds.height, b.bounds.y + b.bounds.height);
+  const rect = new PIXI.Rectangle(minX, minY, maxX - minX, maxY - minY).pad(2);
+  const origin = { x: a.bounds.x + a.bounds.width / 2, y: a.bounds.y + a.bounds.height / 2 };
+  const out = [];
+  for (const edge of canvas.edges.getEdges(rect, { includeOuterBounds: false })) {
+    if (edge.type !== "wall" || !(edge.sight > CONST.WALL_SENSE_TYPES.NONE)) continue;
+    if (lineOfEffectOf(edge, origin) === "block") continue;
+    if (edge.direction && edge.orientPoint(origin) === edge.direction) continue;
+    if (edge.applyThreshold?.("sight", origin)) continue;
+    const { bottom, top } = edgeBounds(edge);
+    out.push({ id: edge.id, a: { x: edge.a.x, y: edge.a.y }, b: { x: edge.b.x, y: edge.b.y }, bottom, top });
+  }
+  return out;
+}
+
+/** § 10.9: every Floor Height region's outline is a wall from its bottom to its top, for cover only. */
+function floorEdges(rect) {
+  const out = [];
+  for (const { region, top } of floorRegions(canvas.scene)) {
+    const r = region.bounds;
+    if (r.x > rect.x + rect.width || r.x + r.width < rect.x || r.y > rect.y + rect.height || r.y + r.height < rect.y) continue;
+    const bottom = Number.isFinite(region.elevation?.bottom) ? region.elevation.bottom : -Infinity;
+    region.polygons.forEach((polygon, k) => {
+      const p = polygon.points;
+      for (let i = 0; i < p.length; i += 2) {
+        const a = { x: p[i], y: p[i + 1] };
+        const b = { x: p[(i + 2) % p.length], y: p[(i + 3) % p.length] };
+        out.push({ id: `floor.${region.id}.${k}.${i / 2}`, a, b, bottom, top, loe: "block" });
+      }
+    });
   }
   return out;
 }

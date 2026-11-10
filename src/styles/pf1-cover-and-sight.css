@@ -1,0 +1,30 @@
+/* The miss chance button, styled like astora's action buttons (DESIGN.md § 10.13). */
+.chat-message button.pf1cs-miss-chance {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
+.chat-message button.pf1cs-miss-chance > i {
+  margin-right: 0.35rem;
+}
+
+.chat-message button.pf1cs-miss-chance:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.chat-message button.pf1cs-miss-chance.rolled.miss {
+  color: #a32020;
+  border-color: #a32020;
+}
+
+.chat-message button.pf1cs-miss-chance.rolled.hit {
+  color: #1d6b2e;
+  border-color: #1d6b2e;
+}
+
+/* The attack dialog's group. */
+.application .pf1cs-dialog-group .form-fields > span {
+  flex: 0 0 7rem;
+}

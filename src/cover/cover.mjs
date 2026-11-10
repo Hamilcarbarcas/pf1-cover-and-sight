@@ -7,6 +7,14 @@ import { GRADES, adjacent, assessCover } from "./geometry.mjs";
 import { LOE_CHOICES, LOE_FLAG, bodyOf, creaturesNear, wallsBetween } from "./scene.mjs";
 
 const SETTING_PARTIAL = "partialCover";
+const SETTING_IMPROVED = "improvedCover";
+/** Thresholds in percent of the target hidden (§ 10.12): setting key → geometry key and default. */
+const THRESHOLD_SETTINGS = Object.freeze({
+  partialThreshold: ["partial", 20],
+  coverThreshold: ["cover", 50],
+  improvedThreshold: ["improved", 90],
+});
+export const SETTING_CONCEALMENT_THRESHOLD = "concealmentThreshold";
 const SETTING_DOWNED = "softCoverDowned";
 const SETTING_DOWNED_SIZES = "softCoverDownedSizes";
 /** Sample columns per square side for exposure (§ 3.4). */
@@ -14,6 +22,16 @@ const COLUMNS = 4;
 
 const tokenOf = (t) => t?.object ?? t ?? null;
 const setting = (key) => game.settings.get(MODULE_ID, key);
+
+/** The cover thresholds from settings, as fractions. */
+export function thresholds() {
+  const out = {};
+  for (const [key, [name, fallback]] of Object.entries(THRESHOLD_SETTINGS)) {
+    const value = Number(setting(key));
+    out[name] = (Number.isFinite(value) ? value : fallback) / 100;
+  }
+  return out;
+}
 
 /* -------------------------------------------- */
 /*  assess                                      */
@@ -42,10 +60,16 @@ export function assess(from, to, { mode = "auto" } = {}) {
     creatures: rules === "melee" ? [] : creaturesNear(attacker, target),
     pxPerFt,
     partialCover: setting(SETTING_PARTIAL),
+    improvedCover: setting(SETTING_IMPROVED),
+    thresholds: thresholds(),
     columns: COLUMNS,
     softCover: { downed: setting(SETTING_DOWNED), downedSizes: setting(SETTING_DOWNED_SIZES) },
   };
   const cover = assessCover(attacker, target, world, { mode: rules === "melee" ? "melee" : "ranged" });
+  // Stealth S16: which creatures give the soft cover.
+  cover.softBy = cover.soft
+    ? [...new Set(cover.lines.flatMap((l) => l.creatures))].map((id) => canvas.tokens.get?.(id)?.document?.uuid).filter(Boolean)
+    : [];
   const found = concealmentAgainst(attacker.token.actor, [target.token], { attackerToken: attacker.token });
 
   return {
@@ -70,8 +94,9 @@ export function clearExplain() {
 }
 
 /**
- * Draw the attacker's chosen aim point, the target square it picked, and the lines between them
- * (green clear, red wall, orange creature), and log the assessment. Returns the assessment.
+ * Draw the attacker's chosen aim point, the target square it picked, and each line up to where it
+ * meets that square, colored by how much it hides (green under 20%, yellow partial, red 50% or more),
+ * with the hidden percentage at the contact. Logs the assessment and returns it.
  */
 export function explain(from, to, options) {
   clearExplain();
@@ -83,16 +108,26 @@ export function explain(from, to, options) {
   const { cover } = result;
   overlay = new PIXI.Graphics();
   if (cover.square) overlay.lineStyle(3, 0x33ccff, 1).drawRect(cover.square.x, cover.square.y, cover.square.width, cover.square.height);
+  const size = canvas.dimensions.size;
+  const t = thresholds();
   for (const line of cover.lines) {
-    const color = line.blocked ? 0xff3333 : (line.soft ? 0xff9900 : 0x33dd55);
-    overlay.lineStyle(2, color, 1).moveTo(line.from.x, line.from.y).lineTo(line.to.x, line.to.y);
+    const color = line.hidden >= t.cover ? 0xff3333 : (line.hidden >= t.partial ? 0xffcc00 : 0x33dd55);
+    overlay.lineStyle(2, color, 1).moveTo(line.from.x, line.from.y).lineTo(line.contact.x, line.contact.y);
+    overlay.lineStyle(0).beginFill(color, 1).drawCircle(line.contact.x, line.contact.y, 4).endFill();
+    const label = new PIXI.Text(`${Math.round(line.hidden * 100)}%`, {
+      fontFamily: "Signika", fontSize: Math.max(12, size * 0.16), fill: color, stroke: 0x000000, strokeThickness: 3,
+    });
+    label.anchor.set(0.5, 1.2);
+    label.position.set(line.contact.x, line.contact.y);
+    overlay.addChild(label);
   }
   if (cover.point) overlay.lineStyle(0).beginFill(0xffffff, 1).drawCircle(cover.point.x, cover.point.y, 6).endFill();
   canvas.interface.addChild(overlay);
 
   const name = (t) => tokenOf(t)?.name ?? "?";
   console.error(`${MODULE_ID} | cover: ${name(to)} against ${name(from)}: ${cover.grade}`
-    + `${cover.soft ? " (soft)" : ""}, exposure ${Math.round(cover.exposure * 100)}%, line of effect ${cover.lineOfEffect},`
+    + `${cover.soft ? " (soft)" : ""}, ${Math.round(cover.hidden * 100)}% hidden (lines `
+    + `${cover.lines.map((l) => Math.round(l.hidden * 100)).join("/")}), line of effect ${cover.lineOfEffect},`
     + ` ${result.mode} rules; concealment ${result.concealment.grade}`, result);
   return result;
 }
@@ -143,6 +178,35 @@ Hooks.once("init", () => {
     config: true,
     type: Boolean,
     default: true,
+  });
+  game.settings.register(MODULE_ID, SETTING_IMPROVED, {
+    name: "PF1CS.Settings.ImprovedCover.Name",
+    hint: "PF1CS.Settings.ImprovedCover.Hint",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+  });
+  for (const [key, [name, fallback]] of Object.entries(THRESHOLD_SETTINGS)) {
+    const label = name[0].toUpperCase() + name.slice(1);
+    game.settings.register(MODULE_ID, key, {
+      name: `PF1CS.Settings.Threshold${label}.Name`,
+      hint: `PF1CS.Settings.Threshold${label}.Hint`,
+      scope: "world",
+      config: true,
+      type: Number,
+      range: { min: 0, max: 100, step: 5 },
+      default: fallback,
+    });
+  }
+  game.settings.register(MODULE_ID, SETTING_CONCEALMENT_THRESHOLD, {
+    name: "PF1CS.Settings.ThresholdConcealment.Name",
+    hint: "PF1CS.Settings.ThresholdConcealment.Hint",
+    scope: "world",
+    config: true,
+    type: Number,
+    range: { min: 0, max: 100, step: 5 },
+    default: 50,
   });
   game.settings.register(MODULE_ID, SETTING_DOWNED, {
     name: "PF1CS.Settings.SoftCoverDowned.Name",
