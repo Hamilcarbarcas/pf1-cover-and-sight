@@ -33,6 +33,15 @@ const lightingApi = () => {
   return mod?.active ? mod.api ?? null : null;
 };
 
+/**
+ * § 10.18: only what concealment reads. No distance or wall-collision test, and the light level only
+ * when no light-independent mode sees the target (older pf1-lighting ignores this and answers in full).
+ */
+const PERCEIVE_OPTIONS = Object.freeze({
+  lean: true,
+  needTier: (reasons) => !reasons.some((r) => LIGHT_INDEPENDENT.has(r)),
+});
+
 /** § 10.16: one batch of perception records for a viewer, for a pass over many tokens. */
 let primed = null;
 
@@ -46,7 +55,7 @@ export function primePerception(from, targets) {
   const api = lightingApi();
   if (typeof api?.perceive !== "function") return;
   try {
-    const records = api.perceive(from, [...targets]);
+    const records = api.perceive(from, [...targets], PERCEIVE_OPTIONS);
     primed = { from, records: new Map((records ?? []).map((r) => [r.observed?.id, r])) };
   } catch (err) {
     console.error(`${MODULE_ID} | concealment: pf1-lighting perceive failed`, err);
@@ -64,7 +73,7 @@ function perceptionOf(from, to) {
   const api = lightingApi();
   if (typeof api?.perceive !== "function") return null;
   try {
-    return api.perceive(from, to);
+    return api.perceive(from, to, PERCEIVE_OPTIONS);
   } catch (err) {
     console.error(`${MODULE_ID} | concealment: pf1-lighting perceive failed`, err);
     return null;
@@ -107,7 +116,7 @@ export function sceneConcealment(from, to) {
 
   const dim = lightingApi()?.TIER?.DIM ?? DIM;
   const byLightOnly = perceived && !reasons.some((r) => LIGHT_INDEPENDENT.has(r));
-  if (byLightOnly && perceived.tier <= dim) return { variant: "normal", seen: true };
+  if (byLightOnly && Number.isFinite(perceived.tier) && perceived.tier <= dim) return { variant: "normal", seen: true };
   if (behindConcealingWalls(from, to)) return { variant: "normal", seen: !!perceived };
   return { variant: null, seen: !!perceived };
 }

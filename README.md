@@ -374,10 +374,11 @@ token icons come next.
 - **Total cover:** no straight path from any part of the attacker to any part of the target past
   walls that block attacks. A gap of any width counts as a path, so an arrow slit leaves the archer
   behind it improved cover, not total.
-- **Creatures in the way** count as boxes of their own height, against ranged attacks and reach (not
-  adjacent melee), and give at most cover (+4): **soft cover**. Not counted: Tiny or smaller
-  creatures, creatures more than one size smaller than the target, and (setting) prone or dead
-  creatures unless they are larger than the target.
+- **Creatures in the way** count against ranged attacks and reach (not adjacent melee), and give at
+  most cover (+4): **soft cover**. Each is a round body of its own height in the middle of its space
+  (60% of its width, a setting), so a line skimming the edge of a neighbor's square doesn't count.
+  Not counted: Tiny or smaller creatures, creatures more than one size smaller than the target, and
+  (setting) prone or dead creatures unless they are larger than the target.
 - **Adjacent melee:** every corner of the attacker's square counts, so its worst corner decides (the
   rules let any line give cover in melee). Each side picks its most favorable square.
 
@@ -459,12 +460,14 @@ describe a relationship between two tokens rather than the creature itself:
 
 Totals are drawn inverted, the color on a black square, so they stand out. They're not buffs or
 effects, and only you see them. Adjacent tokens use the melee rules, others the ranged ones. With
-several tokens selected (or none, as GM), nothing is shown. The icons update a moment after anything
-moves or changes: tokens, walls and doors, lights, regions, conditions and buffs.
+several tokens selected, nothing is shown. The icons update a moment after anything moves or
+changes: tokens, walls and doors, lights, regions, conditions and buffs.
 
-**With the scene's token vision off,** the token you have selected (one, with or without vision) is
-the one they're relative to, and only the tokens you **target** get icons. They follow your targets
-as they change, including while you move an area into place with live targeting on.
+**In god's eye,** when no token's vision is being drawn (the scene's token vision off, or a GM whose
+selected token doesn't become their view, as pf1-lighting's GM observer setting allows), the token
+you have selected (one, with or without vision) is the one they're relative to, and only the tokens
+you **target** get icons. They follow your targets as they change, including while you move an area
+into place with live targeting on.
 **Cover and concealment icons on tokens** (a setting for each player) turns them off.
 
 ## In the attack dialog
@@ -546,6 +549,7 @@ edited. An actor whose height can't be worked out keeps whatever its tokens had.
 | **Walls conceal from (% hidden)** | 50 | Past walls that block sight but not attacks. |
 | **Prone and dead creatures: soft cover only if bigger** | On | A prone or dead creature in the way gives soft cover only when larger than the target (by the next setting). |
 | **Sizes larger for prone or dead soft cover** | 1 | 1 means a Large corpse covers a Medium creature. |
+| **Creature body for soft cover (% of its space)** | 60 | Lines count only through this round middle of a creature's space. 100 is a circle filling it. |
 | **Cover and concealment icons on tokens** | On | Per player. Blue and teal icons on tokens, relative to the token you see through. |
 | **Automatic Token Heights** | On | Works out Token Height and Vault Height from each actor's sheet. |
 | **Default Medium Creature Height (ft)** | 6 | The height of a Medium tall creature with no listed height. |
@@ -713,6 +717,7 @@ api.attack.FORM_COVER; api.attack.FORM_CONCEALMENT;
 api.icons.viewer();    // the token this client sees through, or null
 api.icons.current();   // what's shown: { tokenId: [{ kind: "cover" | "concealment", grade }] }
 api.icons.refresh();   // work them out again now
+api.icons.profile();   // one pass timed, for a lag report: a summary (god's eye, tokens, ms spent) and the 25 slowest tokens
 ```
 
 ### Token heights API

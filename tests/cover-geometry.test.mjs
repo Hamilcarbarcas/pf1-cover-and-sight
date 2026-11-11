@@ -197,6 +197,19 @@ await test("a creature beside the line, not in it: no soft cover", () => {
   assert.equal(geo.assessCover(body("A", 0, 2), body("T", 6, 2), world([], [body("B", 3, 4)])).grade, "none");
 });
 
+await test("a line skimming a neighbor's space beside the target: no soft cover (round body)", () => {
+  // As at the table: an archer 20 ft up, far off; the line to the target's shared corner runs along
+  // the edge of the square of a creature beside it. A box filling the space gave 93% on that line.
+  const A = body("A", 14, 2, { elevation: 20 });
+  const T = body("T", 0, 4);
+  for (const neighbor of [body("B", 1, 3), body("B", 0, 3)]) {
+    assert.equal(geo.assessCover(A, T, world([], [neighbor])).grade, "none");
+    // The setting at 100%: a circle filling the space catches the skim.
+    const full = geo.assessCover(A, T, world([], [neighbor], { softCover: { downed: true, downedSizes: 1, body: 1 } }));
+    assert.equal(full.grade, "partial");
+  }
+});
+
 /* ---- big creatures and melee ------------------------------------------------ */
 
 await test("a Large target half behind a wall: the attacker picks the open square", () => {
@@ -217,6 +230,38 @@ await test("melee, no wall: no cover; adjacency needs touching footprints", () =
   assert.equal(geo.assessCover(body("A", 0, 0), body("T", 1, 0), world(), { mode: "melee" }).grade, "none");
   assert.equal(geo.adjacent(body("A", 0, 0), body("T", 2, 0), world()), false);
   assert.equal(geo.adjacent(body("A", 0, 0), body("T", 1, 0, { elevation: 20 }), world()), false);
+});
+
+await test("the hull of two bodies: a wall in the box's empty corner misses it, one between them meets it", () => {
+  const a = body("A", 0, 0);
+  const t = body("T", 8, 8);
+  const hull = geo.hullBetween(a, t);
+  const corner = wall("corner", 6, 0, 8, 2); // inside the box around both, nowhere near the diagonal
+  const between = wall("between", 3, 5, 5, 3);
+  assert.equal(geo.segmentMeetsHull(hull, corner.a, corner.b), false);
+  assert.equal(geo.segmentMeetsHull(hull, between.a, between.b), true);
+  assert.equal(geo.insideHull(hull, { x: 450, y: 450 }), true);
+  assert.equal(geo.insideHull(hull, { x: 800, y: 50 }), false);
+});
+
+await test("a closed room of many walls is still total cover, and a gap in it still found", () => {
+  const a = body("A", 0, 2);
+  const t = body("T", 10, 2);
+  // A ring of short wall pieces around the target, plus clutter elsewhere on the map.
+  const ring = [];
+  for (let k = 0; k < 4; k++) {
+    ring.push(wall(`n${k}`, 9 + k * 0.75, 1, 9 + (k + 1) * 0.75, 1), wall(`s${k}`, 9 + k * 0.75, 4, 9 + (k + 1) * 0.75, 4));
+    ring.push(wall(`w${k}`, 9, 1 + k * 0.75, 9, 1 + (k + 1) * 0.75), wall(`e${k}`, 12, 1 + k * 0.75, 12, 1 + (k + 1) * 0.75));
+  }
+  const clutter = [];
+  for (let k = 0; k < 200; k++) clutter.push(wall(`c${k}`, 20 + (k % 20), 10 + Math.floor(k / 20), 20.5 + (k % 20), 10 + Math.floor(k / 20)));
+  const t0 = performance.now();
+  assert.equal(geo.assessCover(a, t, world([...ring, ...clutter])).grade, "total");
+  const closedMs = performance.now() - t0;
+  // Open a door-sized gap in the west wall: line of effect again.
+  const open = ring.filter((w) => w.id !== "w1");
+  assert.notEqual(geo.assessCover(a, t, world([...open, ...clutter])).grade, "total");
+  assert.ok(closedMs < 200, `closed room took ${closedMs.toFixed(1)} ms`);
 });
 
 console.log(`\n${passed} passed`);

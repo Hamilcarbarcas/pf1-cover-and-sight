@@ -4,6 +4,7 @@
 import { MODULE_ID } from "../const.mjs";
 import { edgeBounds, tokenHeights } from "../heights/wall-height.mjs";
 import { floorRegions } from "../floor-height/floor-height.mjs";
+import { hullBetween, segmentMeetsHull } from "./geometry.mjs";
 
 /** Per-wall override in Wall Config (§ 3.2, Q8): "auto", "cover", or "none". */
 export const LOE_FLAG = "lineOfEffect";
@@ -39,14 +40,17 @@ export function wallsBetween(a, b) {
   const maxY = Math.max(a.bounds.y + a.bounds.height, b.bounds.y + b.bounds.height);
   const rect = new PIXI.Rectangle(minX, minY, maxX - minX, maxY - minY).pad(2);
   const origin = { x: a.bounds.x + a.bounds.width / 2, y: a.bounds.y + a.bounds.height / 2 };
+  // § 10.18: only walls reaching the hull of the two; the box holds many more on a diagonal.
+  const hull = hullBetween(a, b);
   const out = [];
   for (const edge of canvas.edges.getEdges(rect, { includeOuterBounds: false })) {
+    if (!segmentMeetsHull(hull, edge.a, edge.b)) continue;
     const loe = lineOfEffectOf(edge, origin);
     if (loe === "none") continue;
     const { bottom, top } = edgeBounds(edge);
     out.push({ id: edge.id, a: { x: edge.a.x, y: edge.a.y }, b: { x: edge.b.x, y: edge.b.y }, bottom, top, loe });
   }
-  out.push(...floorEdges(rect));
+  out.push(...floorEdges(rect, hull));
   return out;
 }
 
@@ -62,9 +66,11 @@ export function concealingWallsBetween(a, b) {
   const maxY = Math.max(a.bounds.y + a.bounds.height, b.bounds.y + b.bounds.height);
   const rect = new PIXI.Rectangle(minX, minY, maxX - minX, maxY - minY).pad(2);
   const origin = { x: a.bounds.x + a.bounds.width / 2, y: a.bounds.y + a.bounds.height / 2 };
+  const hull = hullBetween(a, b);
   const out = [];
   for (const edge of canvas.edges.getEdges(rect, { includeOuterBounds: false })) {
     if (edge.type !== "wall" || !(edge.sight > CONST.WALL_SENSE_TYPES.NONE)) continue;
+    if (!segmentMeetsHull(hull, edge.a, edge.b)) continue;
     if (lineOfEffectOf(edge, origin) === "block") continue;
     if (edge.direction && edge.orientPoint(origin) === edge.direction) continue;
     if (edge.applyThreshold?.("sight", origin)) continue;
@@ -75,7 +81,7 @@ export function concealingWallsBetween(a, b) {
 }
 
 /** § 10.9: every Floor Height region's outline is a wall from its bottom to its top, for cover only. */
-function floorEdges(rect) {
+function floorEdges(rect, hull) {
   const out = [];
   for (const { region, top } of floorRegions(canvas.scene)) {
     const r = region.bounds;
@@ -86,6 +92,7 @@ function floorEdges(rect) {
       for (let i = 0; i < p.length; i += 2) {
         const a = { x: p[i], y: p[i + 1] };
         const b = { x: p[(i + 2) % p.length], y: p[(i + 3) % p.length] };
+        if (hull && !segmentMeetsHull(hull, a, b)) continue;
         out.push({ id: `floor.${region.id}.${k}.${i / 2}`, a, b, bottom, top, loe: "block" });
       }
     });

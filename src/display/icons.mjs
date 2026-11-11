@@ -5,6 +5,7 @@
 import { MODULE_ID } from "../const.mjs";
 import { assess } from "../cover/cover.mjs";
 import { clearPerception, primePerception } from "../concealment/sources.mjs";
+import { concealmentAgainst } from "../concealment/concealment.mjs";
 
 const SETTING = "relativeIcons";
 const FONT = "Font Awesome 6 Pro";
@@ -17,11 +18,19 @@ const COLORS = Object.freeze({ cover: 0x2f6fd1, concealment: 0x14a39a });
 const GLYPH_SCALE = 0.68;
 const DEBOUNCE_MS = 120;
 /** Work per frame before yielding, so selecting a token never waits on the whole scene (§ 10.16). */
-const FRAME_BUDGET_MS = 6;
+const FRAME_BUDGET_MS = 4;
+/** Tokens asked of pf1-lighting at once: few enough to fit a frame, enough to share a vision source. */
+const PRIME_CHUNK = 8;
 
 /** tokenId → [{ kind, grade }], for the current viewer. */
 let current = new Map();
 const glyphs = new Map();
+/**
+ * § 10.18: "viewerId|tokenId" → icons (or null), kept until something in the world changes. Choosing
+ * another token, or targeting, only reads it; swapping back to a token already worked out is free.
+ */
+const pairs = new Map();
+export const invalidate = () => pairs.clear();
 
 const enabled = () => {
   try {
@@ -35,16 +44,22 @@ const enabled = () => {
 /*  Whose view                                  */
 /* -------------------------------------------- */
 
-const visionOff = () => canvas.scene?.tokenVision === false;
+/**
+ * God's eye (§ 10.17, § 10.18): this client draws no token's vision. The scene's token vision off, or
+ * no active vision source, which is how core itself tells (a GM with nothing selected, or kept in
+ * god's eye with a token selected, as pf1-lighting's GM observer setting does).
+ */
+const godsEye = () => canvas.scene?.tokenVision === false
+  || ![...(canvas.effects?.visionSources ?? [])].some((source) => source.active);
 
 /**
  * The single token this client sees through: one controlled token with sight, or (nothing
- * controlled, a player) the only token vision source. Otherwise none. With token vision off
- * (§ 10.17), the one controlled token, sight or not.
+ * controlled, a player) the only token vision source. Otherwise none. In god's eye (§ 10.17), the
+ * one controlled token, sight or not.
  */
 export function viewer() {
   if (!canvas?.ready) return null;
-  if (visionOff()) return canvas.tokens.controlled.length === 1 ? canvas.tokens.controlled[0] : null;
+  if (godsEye()) return canvas.tokens.controlled.length === 1 ? canvas.tokens.controlled[0] : null;
   const controlled = canvas.tokens.controlled.filter((t) => t.document.sight?.enabled);
   if (controlled.length) return controlled.length === 1 ? controlled[0] : null;
   if (game.user.isGM || canvas.tokens.controlled.length) return null;
@@ -58,12 +73,16 @@ export function viewer() {
 /*  Working it out                              */
 /* -------------------------------------------- */
 
-function iconsFor(from, token) {
-  const result = assess(from, token, { mode: "auto" });
-  if (!result) return null;
+/** Cover alone: the cheap half, and enough under total cover (§ 10.18). */
+const coverOf = (from, token) => assess(from, token, { mode: "auto", concealment: false })?.cover ?? null;
+
+/** Concealment of one token against the viewer: "normal", "total", or null. */
+const concealmentOf = (from, token) => concealmentAgainst(from.actor, [token], { attackerToken: from })?.variant ?? null;
+
+function iconsFrom(cover, concealment) {
   const out = [];
-  if (result.cover.grade !== "none") out.push({ kind: "cover", grade: result.cover.grade });
-  if (result.concealment.grade !== "none") out.push({ kind: "concealment", grade: result.concealment.grade });
+  if (cover && cover.grade !== "none") out.push({ kind: "cover", grade: cover.grade });
+  if (concealment) out.push({ kind: "concealment", grade: concealment });
   return out.length ? out : null;
 }
 
@@ -82,27 +101,56 @@ async function recompute() {
   const from = enabled() ? viewer() : null;
   if (from) {
     // Only tokens drawn for this viewer: a totally concealed one that isn't drawn needs no icon.
-    // Token vision off (§ 10.17): only your targets, which also follow an area being placed.
-    const pool = visionOff() ? [...(game.user.targets ?? [])] : canvas.tokens.placeables;
+    // God's eye (§ 10.17): only your targets, which also follow an area being placed.
+    const pool = godsEye() ? [...(game.user.targets ?? [])] : canvas.tokens.placeables;
     const tokens = pool.filter((t) => t !== from && !t.isPreview && t.visible && t.actor);
-    primePerception(from, tokens);
+    const todo = [];
+    for (const token of tokens) {
+      const key = `${from.id}|${token.id}`;
+      if (!pairs.has(key)) todo.push(token);
+      else if (pairs.get(key)) next.set(token.id, pairs.get(key));
+    }
+    let start = performance.now();
+    // Waits a frame only once this one's budget is spent; true when the pass is no longer wanted.
+    const over = () => performance.now() - start > FRAME_BUDGET_MS;
+    const pause = async () => {
+      await nextFrame();
+      start = performance.now();
+      return id !== run || !canvas?.ready;
+    };
     try {
-      let start = performance.now();
-      for (const token of tokens) {
-        if (performance.now() - start > FRAME_BUDGET_MS) {
-          await nextFrame();
-          if (id !== run || !canvas?.ready) return;
-          start = performance.now();
+      // A few tokens at a time: cover for each, then perception (pf1-lighting) asked once for those
+      // not under total cover, then their concealment. Total cover needs nothing more (§ 10.18).
+      for (let i = 0; i < todo.length; i += PRIME_CHUNK) {
+        const chunk = [];
+        for (const token of todo.slice(i, i + PRIME_CHUNK)) {
+          if (over() && await pause()) return;
+          try {
+            chunk.push({ token, cover: coverOf(from, token) });
+          } catch (err) {
+            console.error(`${MODULE_ID} | icons: could not assess cover of ${token.name}`, err);
+          }
         }
-        try {
-          const icons = iconsFor(from, token);
-          if (icons) next.set(token.id, icons);
-        } catch (err) {
-          console.error(`${MODULE_ID} | icons: could not assess ${token.name}`, err);
+        const open = chunk.filter((c) => c.cover?.grade !== "total");
+        if (over() && await pause()) return;
+        primePerception(from, open.map((c) => c.token));
+        for (const c of chunk) {
+          if (c.cover?.grade !== "total") {
+            if (over() && await pause()) return;
+            try {
+              c.concealment = concealmentOf(from, c.token);
+            } catch (err) {
+              console.error(`${MODULE_ID} | icons: could not assess concealment of ${c.token.name}`, err);
+            }
+          }
+          const icons = iconsFrom(c.cover, c.concealment);
+          pairs.set(`${from.id}|${c.token.id}`, icons);
+          if (icons) next.set(c.token.id, icons);
         }
       }
     } finally {
-      clearPerception();
+      // A newer pass has primed its own; only this pass's is ours to clear.
+      if (id === run) clearPerception();
     }
   }
   if (id !== run) return;
@@ -220,19 +268,31 @@ Hooks.once("setup", () => {
   }
   libWrapper.register(MODULE_ID, "foundry.canvas.placeables.Token.prototype._refreshEffects", refreshEffects, "WRAPPER");
 
-  const watch = (hook, test) => Hooks.on(hook, (...args) => {
-    if (!test || test(...args)) schedule();
+  // § 10.18: hooks that change the world drop the saved pairs; choosing and targeting only pick
+  // which pairs to show. Core's `sightRefresh` and `lightingRefresh` are not watched: they fire on
+  // every vision refresh (each frame of a token's animation, every preview being dragged), and each
+  // one started a whole pass.
+  const watch = (hook, test, { world = true } = {}) => Hooks.on(hook, (...args) => {
+    if (test && !test(...args)) return;
+    if (world) invalidate();
+    schedule();
   });
-  const MOVE_KEYS = ["x", "y", "elevation", "width", "height", "hidden", "sight", "flags"];
-  watch("updateScene", (_scene, changed) => "tokenVision" in changed);
+  const MOVE_KEYS = ["x", "y", "elevation", "width", "height", "hidden", "sight", "detectionModes", "light", "flags"];
+  const SCENE_KEYS = ["tokenVision", "environment", "darkness", "globalLight"];
+  watch("updateScene", (_scene, changed) => SCENE_KEYS.some((k) => k in changed));
   watch("canvasReady");
-  watch("controlToken");
-  watch("targetToken", (user) => user === game.user);
+  // A setting can change god's eye (pf1-lighting's GM observer) or how cover is worked out.
+  watch("clientSettingChanged");
+  watch("updateSetting");
+  watch("controlToken", null, { world: false });
+  // Targets matter only in god's eye (§ 10.17); seeing through a token, targeting changes nothing shown.
+  watch("targetToken", (user) => user === game.user && godsEye(), { world: false });
   watch("createToken");
   watch("deleteToken");
   watch("updateToken", (_doc, changed) => MOVE_KEYS.some((k) => k in changed));
   for (const hook of ["createWall", "updateWall", "deleteWall", "createRegion", "updateRegion", "deleteRegion",
-    "createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "updateItem", "lightingRefresh", "sightRefresh"]) {
+    "createAmbientLight", "updateAmbientLight", "deleteAmbientLight",
+    "createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "updateItem", "createItem", "deleteItem"]) {
     watch(hook);
   }
 });
@@ -244,6 +304,7 @@ Hooks.once("ready", () => {
 
 Hooks.on("canvasTearDown", () => {
   current = new Map();
+  invalidate();
 });
 
 /** Console surface (`api.icons`). */
@@ -251,5 +312,43 @@ export const iconsApi = {
   viewer,
   /** The icons this client shows right now: tokenId → [{ kind, grade }]. */
   current: () => Object.fromEntries(current),
-  refresh: () => schedule(),
+  /** Work everything out again. */
+  refresh: () => {
+    invalidate();
+    schedule();
+  },
+  /**
+   * One pass timed, for a lag report: how long perception and each token took, worst first.
+   * Logged as a table; nothing shown changes.
+   */
+  profile() {
+    const from = viewer();
+    if (!from) return console.warn(`${MODULE_ID} | icons: no viewer (select one token)`);
+    const pool = godsEye() ? [...(game.user.targets ?? [])] : canvas.tokens.placeables;
+    const tokens = pool.filter((t) => t !== from && !t.isPreview && t.visible && t.actor);
+    const time = (fn) => {
+      const a = performance.now();
+      const value = fn();
+      return [value, performance.now() - a];
+    };
+    const rows = tokens.map((token) => {
+      const [result, coverMs] = time(() => assess(from, token, { mode: "auto", concealment: false }));
+      return { token, name: token.name, coverMs, cover: result?.cover.grade, walls: result?.walls, creatures: result?.creatures };
+    });
+    const open = rows.filter((r) => r.cover !== "total");
+    const [, prime] = time(() => primePerception(from, open.map((r) => r.token)));
+    for (const r of open) [r.concealment, r.concealmentMs] = time(() => concealmentOf(from, r.token));
+    clearPerception();
+    const sum = (key) => rows.reduce((total, r) => total + (r[key] ?? 0), 0);
+    const table = rows
+      .map(({ token, ...r }) => ({ ...r, coverMs: +r.coverMs.toFixed(2), concealmentMs: r.concealmentMs === undefined ? null : +r.concealmentMs.toFixed(2) }))
+      .sort((x, y) => (y.coverMs + (y.concealmentMs ?? 0)) - (x.coverMs + (x.concealmentMs ?? 0)));
+    const summary = {
+      viewer: from.name, godsEye: godsEye(), tokens: rows.length, totalCover: rows.length - open.length,
+      coverMs: +sum("coverMs").toFixed(1), perceptionMs: +prime.toFixed(1), concealmentMs: +sum("concealmentMs").toFixed(1),
+    };
+    console.log(`${MODULE_ID} | icons profile`, summary);
+    console.table(table.slice(0, 25));
+    return summary;
+  },
 };

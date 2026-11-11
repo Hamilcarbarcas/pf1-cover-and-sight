@@ -3,7 +3,7 @@
 
 import { MODULE_ID } from "../const.mjs";
 import { concealmentAgainst } from "../concealment/concealment.mjs";
-import { GRADES, adjacent, assessCover } from "./geometry.mjs";
+import { GRADES, SOFT_BODY, adjacent, assessCover } from "./geometry.mjs";
 import { LOE_CHOICES, LOE_FLAG, bodyOf, creaturesNear, wallsBetween } from "./scene.mjs";
 
 const SETTING_PARTIAL = "partialCover";
@@ -17,11 +17,21 @@ const THRESHOLD_SETTINGS = Object.freeze({
 export const SETTING_CONCEALMENT_THRESHOLD = "concealmentThreshold";
 const SETTING_DOWNED = "softCoverDowned";
 const SETTING_DOWNED_SIZES = "softCoverDownedSizes";
+const SETTING_BODY = "softCoverBody";
 /** Sample columns per square side for exposure (§ 3.4). */
 const COLUMNS = 4;
 
 const tokenOf = (t) => t?.object ?? t ?? null;
-const setting = (key) => game.settings.get(MODULE_ID, key);
+// game.settings.get scans every Setting document per call, and assess reads several per pair; read
+// once, dropped whenever any setting is written. A read that throws (before registration) isn't kept.
+const settingCache = new Map();
+const setting = (key) => {
+  if (settingCache.has(key)) return settingCache.get(key);
+  const value = game.settings.get(MODULE_ID, key);
+  settingCache.set(key, value);
+  return value;
+};
+for (const hook of ["updateSetting", "createSetting", "clientSettingChanged"]) Hooks.on(hook, () => settingCache.clear());
 
 /** The cover thresholds from settings, as fractions. */
 export function thresholds() {
@@ -31,6 +41,12 @@ export function thresholds() {
     out[name] = (Number.isFinite(value) ? value : fallback) / 100;
   }
   return out;
+}
+
+/** Soft cover body size from settings, as a fraction of the space. */
+function bodyFraction() {
+  const value = Number(setting(SETTING_BODY));
+  return (Number.isFinite(value) ? value : Math.round(SOFT_BODY * 100)) / 100;
 }
 
 /* -------------------------------------------- */
@@ -45,7 +61,7 @@ export function thresholds() {
  *   ranged otherwise. "melee" against a target that isn't adjacent becomes "reach" (C3).
  * @returns {object|null}
  */
-export function assess(from, to, { mode = "auto" } = {}) {
+export function assess(from, to, { mode = "auto", concealment = true } = {}) {
   const attacker = bodyOf(from);
   const target = bodyOf(to);
   if (!attacker || !target || attacker.id === target.id) return null;
@@ -63,14 +79,17 @@ export function assess(from, to, { mode = "auto" } = {}) {
     improvedCover: setting(SETTING_IMPROVED),
     thresholds: thresholds(),
     columns: COLUMNS,
-    softCover: { downed: setting(SETTING_DOWNED), downedSizes: setting(SETTING_DOWNED_SIZES) },
+    softCover: { downed: setting(SETTING_DOWNED), downedSizes: setting(SETTING_DOWNED_SIZES), body: bodyFraction() },
   };
   const cover = assessCover(attacker, target, world, { mode: rules === "melee" ? "melee" : "ranged" });
   // Stealth S16: which creatures give the soft cover.
   cover.softBy = cover.soft
     ? [...new Set(cover.lines.flatMap((l) => l.creatures))].map((id) => canvas.tokens.get?.(id)?.document?.uuid).filter(Boolean)
     : [];
-  const found = concealmentAgainst(attacker.token.actor, [target.token], { attackerToken: attacker.token });
+  // `concealment: false` (the icons, § 10.18) leaves it to the caller, who skips it under total cover.
+  const found = concealment
+    ? concealmentAgainst(attacker.token.actor, [target.token], { attackerToken: attacker.token })
+    : null;
 
   return {
     mode: rules,
@@ -224,6 +243,15 @@ Hooks.once("init", () => {
     type: Number,
     range: { min: 0, max: 8, step: 1 },
     default: 1,
+  });
+  game.settings.register(MODULE_ID, SETTING_BODY, {
+    name: "PF1CS.Settings.SoftCoverBody.Name",
+    hint: "PF1CS.Settings.SoftCoverBody.Hint",
+    scope: "world",
+    config: true,
+    type: Number,
+    range: { min: 20, max: 100, step: 5 },
+    default: Math.round(SOFT_BODY * 100),
   });
   Hooks.on("renderWallConfig", (app, html) => {
     try {

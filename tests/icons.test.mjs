@@ -110,9 +110,16 @@ globalThis.canvas = {
   dimensions: { distancePixels: S / 5, distance: 5, size: S, uiScale: 1 },
   edges: { getEdges: () => new Set(edges) },
   tokens: { placeables: tokens, controlled: [], get: (id) => tokens.find((t) => t.id === id) },
-  effects: { visionSources: [] },
+  effects: {},
   scene: { id: "scene", regions: [] },
 };
+// As core: a controlled token with sight is an active vision source, unless a test says otherwise.
+let sourcesOverride = null;
+Object.defineProperty(canvas.effects, "visionSources", {
+  get: () => sourcesOverride
+    ?? canvas.tokens.controlled.filter((t) => t.document.sight.enabled).map((t) => ({ object: t, active: true })),
+  set: (value) => (sourcesOverride = value),
+});
 
 const icons = await import(new URL("../src/display/icons.mjs", import.meta.url));
 for (const name of ["init", "setup"]) hooks[name]?.forEach((fn) => fn());
@@ -142,9 +149,10 @@ async function test(name, fn) {
   tokens.length = 0;
   edges.length = 0;
   canvas.tokens.controlled = [];
-  canvas.effects.visionSources = [];
+  canvas.effects.visionSources = null;
   game.user.isGM = false;
   painted.length = 0;
+  icons.invalidate();
   await fn();
   passed++;
   console.log(`ok  ${name}`);
@@ -158,7 +166,7 @@ await test("whose view: one controlled token with sight; a player's only vision 
   canvas.tokens.controlled = [a, b];
   assert.equal(icons.viewer(), null);
   canvas.tokens.controlled = [];
-  canvas.effects.visionSources = [{ object: b }];
+  canvas.effects.visionSources = [{ object: b, active: true }];
   assert.equal(icons.viewer(), b);
   game.user.isGM = true;
   assert.equal(icons.viewer(), null);
@@ -187,6 +195,7 @@ await test("nothing in the way, or icons turned off: none", () => {
   debounced();
   assert.deepEqual(icons.iconsApi.current(), {});
   bars(3);
+  icons.invalidate(); // a wall added: core's createWall would do this
   settings.relativeIcons = false;
   debounced();
   assert.deepEqual(icons.iconsApi.current(), {});
@@ -223,7 +232,61 @@ await test("token vision off: the selected token, sight or not; icons only on ta
   debounced();
   assert.deepEqual(icons.iconsApi.current(), {});
   canvas.scene.tokenVision = true;
-  assert.equal(icons.viewer(), null); // vision on: a sightless token isn't anyone's view
+  // Vision on, but a sightless token gives no vision source: still god's eye, still that token.
+  assert.equal(icons.viewer(), a);
+});
+
+await test("god's eye with token vision on (a GM kept out of the token's view): icons only on targets", () => {
+  const a = token("A", 0, 2);
+  const targeted = token("T", 6, 2);
+  token("U", 6, 4);
+  bars(3);
+  canvas.tokens.controlled = [a];
+  canvas.effects.visionSources = []; // no active source: core draws no token's vision
+  game.user.isGM = true;
+  assert.equal(icons.viewer(), a);
+  game.user.targets = new Set([targeted]);
+  debounced();
+  assert.deepEqual(Object.keys(icons.iconsApi.current()), ["T"]);
+  canvas.effects.visionSources = null; // seeing through A again: every token it sees
+  debounced();
+  assert.deepEqual(Object.keys(icons.iconsApi.current()).sort(), ["T", "U"]);
+  game.user.targets = new Set();
+});
+
+await test("choosing another token reuses saved pairs; a world change works them out again", () => {
+  const a = token("A", 0, 2);
+  const b = token("B", 0, 4);
+  token("T", 6, 2);
+  bars(3);
+  canvas.tokens.controlled = [a];
+  debounced();
+  assert.equal(icons.iconsApi.current().T?.[0].grade, "cover");
+  edges.length = 0; // gone, but nothing told the icons: A's saved pairs still stand
+  canvas.tokens.controlled = [b];
+  debounced();
+  canvas.tokens.controlled = [a];
+  debounced();
+  assert.equal(icons.iconsApi.current().T?.[0].grade, "cover");
+  hooks.deleteWall.forEach((fn) => fn());
+  debounced();
+  assert.deepEqual(icons.iconsApi.current(), {});
+});
+
+await test("targeting starts a pass only in god's eye", () => {
+  const a = token("A", 0, 2);
+  token("T", 6, 2);
+  bars(3);
+  canvas.tokens.controlled = [a];
+  debounced();
+  assert.equal(icons.iconsApi.current().T?.length, 1);
+  settings.relativeIcons = false; // a pass now would show nothing
+  hooks.targetToken.forEach((fn) => fn(game.user));
+  assert.equal(icons.iconsApi.current().T?.length, 1, "seeing through A: no pass");
+  canvas.effects.visionSources = [];
+  hooks.targetToken.forEach((fn) => fn(game.user));
+  assert.deepEqual(icons.iconsApi.current(), {}, "god's eye: a pass");
+  settings.relativeIcons = true;
 });
 
 await test("total cover is drawn inverted: black square, colored rim and glyph", () => {

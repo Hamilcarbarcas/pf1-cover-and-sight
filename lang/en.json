@@ -44,6 +44,10 @@
         "Name": "Sizes larger for prone or dead soft cover",
         "Hint": "1 = a Large corpse covers a Medium creature."
       },
+      "SoftCoverBody": {
+        "Name": "Creature body for soft cover (% of its space)",
+        "Hint": "Lines count only through this round middle of a creature's space, so skimming the edge of its square doesn't. 100 = a circle filling the space."
+      },
       "RelativeIcons": {
         "Name": "Cover and concealment icons on tokens",
         "Hint": "While you see through one token, others show blue (cover) or teal (concealment) icons relative to it."

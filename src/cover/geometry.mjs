@@ -6,7 +6,7 @@
 // A body:     { id, squares: Rect[], bounds: Rect, bottom, top, eye, size, downed }
 // A Rect:     { x, y, width, height }
 // The world:  { walls, creatures, pxPerFt, partialCover, improvedCover, columns,
-//               softCover: { downed, downedSizes }, thresholds?: { partial, cover, improved } }
+//               softCover: { downed, downedSizes, body }, thresholds?: { partial, cover, improved } }
 
 export const GRADES = Object.freeze(["none", "partial", "cover", "improved", "total"]);
 export const AC = Object.freeze({ none: 0, partial: 2, cover: 4, improved: 8, total: null });
@@ -18,8 +18,8 @@ export const THRESHOLDS = Object.freeze({ partial: 0.2, cover: 0.5, improved: 0.
 const EPS = 1e-6;
 /** Corners are pulled this far into their square, so walls flush with a token's edge are crossed. */
 const INSET = 0.005;
-/** Soft cover: a creature's footprint is shrunk by this much, so lines grazing a border don't count. */
-const GRAZE = 0.02;
+/** Soft cover: a creature's body is the ellipse this fraction of its space across, centered in it. */
+export const SOFT_BODY = 0.6;
 /** Rays aimed this far (px) either side of a wall's end, to find gaps the samples miss. */
 const NUDGE = 0.5;
 /** PF1 size index: Tiny. */
@@ -63,6 +63,76 @@ function clipSegment(p, q, minX, minY, maxX, maxY) {
 }
 
 const clipRect = (p, q, r) => clipSegment(p, q, r.x, r.y, r.x + r.width, r.y + r.height);
+
+/** The part [t0, t1] of segment p→q inside the ellipse with center (cx, cy) and radii rx, ry, or null. */
+function clipEllipse(p, q, cx, cy, rx, ry) {
+  if (rx <= EPS || ry <= EPS) return null;
+  const dx = (q.x - p.x) / rx;
+  const dy = (q.y - p.y) / ry;
+  const ux = (p.x - cx) / rx;
+  const uy = (p.y - cy) / ry;
+  const a = dx * dx + dy * dy;
+  if (a <= EPS * EPS) return null;
+  const b = 2 * (ux * dx + uy * dy);
+  const c = ux * ux + uy * uy - 1;
+  const disc = b * b - 4 * a * c;
+  if (disc <= 0) return null;
+  const root = Math.sqrt(disc);
+  const t0 = Math.max((-b - root) / (2 * a), 0);
+  const t1 = Math.min((-b + root) / (2 * a), 1);
+  return t1 - t0 > EPS ? [t0, t1] : null;
+}
+
+const turn = (o, a, b) => ((a.x - o.x) * (b.y - o.y)) - ((a.y - o.y) * (b.x - o.x));
+
+/** Convex hull of points, monotone chain; every point inside has turn ≥ 0 against each edge. */
+function convexHull(points) {
+  const pts = [...points].sort((a, b) => (a.x - b.x) || (a.y - b.y));
+  if (pts.length < 3) return pts;
+  const half = (list) => {
+    const out = [];
+    for (const p of list) {
+      while (out.length >= 2 && turn(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop();
+      out.push(p);
+    }
+    out.pop();
+    return out;
+  };
+  return [...half(pts), ...half([...pts].reverse())];
+}
+
+const rectCorners = (r, pad) => [
+  { x: r.x - pad, y: r.y - pad }, { x: r.x + r.width + pad, y: r.y - pad },
+  { x: r.x + r.width + pad, y: r.y + r.height + pad }, { x: r.x - pad, y: r.y + r.height + pad },
+];
+
+/**
+ * § 10.18: the hull of two bodies' footprints. Every line from one to the other lies inside it, so a
+ * wall that doesn't reach it can't matter (the box around both is far larger for a diagonal pair).
+ */
+export function hullBetween(a, b, pad = 2) {
+  return convexHull([...rectCorners(a.bounds, pad), ...rectCorners(b.bounds, pad)]);
+}
+
+export function insideHull(hull, p) {
+  for (let i = 0; i < hull.length; i++) if (turn(hull[i], hull[(i + 1) % hull.length], p) < 0) return false;
+  return true;
+}
+
+function segmentsMeet(p, q, a, b) {
+  const d1 = turn(a, b, p);
+  const d2 = turn(a, b, q);
+  const d3 = turn(p, q, a);
+  const d4 = turn(p, q, b);
+  return ((d1 <= 0 && d2 >= 0) || (d1 >= 0 && d2 <= 0)) && ((d3 <= 0 && d4 >= 0) || (d3 >= 0 && d4 <= 0));
+}
+
+/** Does segment a→b reach the hull (an end inside, or crossing an edge)? */
+export function segmentMeetsHull(hull, a, b) {
+  if (insideHull(hull, a) || insideHull(hull, b)) return true;
+  for (let i = 0; i < hull.length; i++) if (segmentsMeet(a, b, hull[i], hull[(i + 1) % hull.length])) return true;
+  return false;
+}
 
 /** The corners of a rect, pulled slightly toward its center. */
 export function cornersOf(rect) {
@@ -133,7 +203,7 @@ const projected = (eye, s, bottom, top) => [eye + (bottom - eye) / s, eye + (top
  * square. Returns the contact point, the heights hidden there by each kind of obstacle, and which
  * walls and creatures did it.
  */
-function judgeLine(p, eye, c, square, target, { walls, creatures }) {
+function judgeLine(p, eye, c, square, target, { walls, creatures, body = SOFT_BODY }) {
   const span = clipRect(p, c, square);
   const tContact = span ? span[0] : 1;
   const contact = { x: p.x + (c.x - p.x) * tContact, y: p.y + (c.y - p.y) * tContact };
@@ -153,10 +223,9 @@ function judgeLine(p, eye, c, square, target, { walls, creatures }) {
   }
 
   for (const creature of creatures) {
+    // A body, not its whole space: a line skimming the edge of a neighbor's square doesn't count.
     const r = creature.bounds;
-    const gx = r.width * GRAZE;
-    const gy = r.height * GRAZE;
-    const inside = clipSegment(p, contact, r.x + gx, r.y + gy, r.x + r.width - gx, r.y + r.height - gy);
+    const inside = clipEllipse(p, contact, r.x + r.width / 2, r.y + r.height / 2, (r.width * body) / 2, (r.height * body) / 2);
     if (!inside) continue;
     const s0 = Math.max(inside[0], EPS);
     const s1 = Math.max(inside[1], EPS);
@@ -217,27 +286,25 @@ function exposedAt(p, eye, q, target, walls) {
 }
 
 /** Points in the target's footprint reached by rays aimed just past each wall end (gaps, slits). */
-function gapProbes(p, target, walls) {
+function gapProbes(p, target, ends) {
   const out = [];
   const reach = 4 * Math.hypot(target.bounds.width, target.bounds.height)
     + Math.hypot(target.bounds.x - p.x, target.bounds.y - p.y);
-  for (const wall of walls) {
-    for (const end of [wall.a, wall.b]) {
-      const dx = end.x - p.x;
-      const dy = end.y - p.y;
-      const len = Math.hypot(dx, dy);
-      if (len < EPS) continue;
-      const nx = -dy / len;
-      const ny = dx / len;
-      for (const side of [-NUDGE, NUDGE]) {
-        const aim = { x: end.x + nx * side, y: end.y + ny * side };
-        const far = { x: p.x + ((aim.x - p.x) / len) * reach, y: p.y + ((aim.y - p.y) / len) * reach };
-        for (const square of target.squares) {
-          const span = clipRect(p, far, square);
-          if (!span) continue;
-          const t = (span[0] + span[1]) / 2;
-          out.push({ x: p.x + (far.x - p.x) * t, y: p.y + (far.y - p.y) * t });
-        }
+  for (const end of ends) {
+    const dx = end.x - p.x;
+    const dy = end.y - p.y;
+    const len = Math.hypot(dx, dy);
+    if (len < EPS) continue;
+    const nx = -dy / len;
+    const ny = dx / len;
+    for (const side of [-NUDGE, NUDGE]) {
+      const aim = { x: end.x + nx * side, y: end.y + ny * side };
+      const far = { x: p.x + ((aim.x - p.x) / len) * reach, y: p.y + ((aim.y - p.y) / len) * reach };
+      for (const square of target.squares) {
+        const span = clipRect(p, far, square);
+        if (!span) continue;
+        const t = (span[0] + span[1]) / 2;
+        out.push({ x: p.x + (far.x - p.x) * t, y: p.y + (far.y - p.y) * t });
       }
     }
   }
@@ -249,11 +316,27 @@ export function hasLineOfEffect(attacker, target, world) {
   const walls = effectWalls(world.walls ?? []);
   if (!walls.length) return true;
   const from = [...aimPoints(attacker), ...attacker.squares.map(centerOf)];
+  // § 10.18: the cheap samples first, from every point; most pairs with line of effect stop here.
   const columns = columnsOf(target, world.columns ?? 4);
   for (const p of from) {
-    for (const q of [...columns, ...gapProbes(p, target, walls)]) {
-      if (exposedAt(p, attacker.eye, q, target, walls) > EPS) return true;
+    for (const q of columns) if (exposedAt(p, attacker.eye, q, target, walls) > EPS) return true;
+  }
+  // Then gaps the samples miss. A ray past a wall end reaches the target only if that end lies
+  // between the two, inside their hull; ends anywhere else can't open a gap.
+  const hull = hullBetween(attacker, target, NUDGE + 1);
+  const seen = new Set();
+  const ends = [];
+  for (const wall of walls) {
+    for (const end of [wall.a, wall.b]) {
+      const key = `${end.x},${end.y}`;
+      if (seen.has(key) || !insideHull(hull, end)) continue;
+      seen.add(key);
+      ends.push(end);
     }
+  }
+  if (!ends.length) return false;
+  for (const p of from) {
+    for (const q of gapProbes(p, target, ends)) if (exposedAt(p, attacker.eye, q, target, walls) > EPS) return true;
   }
   return false;
 }
@@ -303,7 +386,8 @@ export function assessCover(attacker, target, world, { mode = "ranged" } = {}) {
   const walls = coverWalls(world.walls ?? []);
   const lineOfEffect = hasLineOfEffect(attacker, target, world);
   const melee = mode === "melee";
-  const scene = { walls, creatures: melee ? [] : softCoverers(attacker, target, world) };
+  const body = Number.isFinite(world.softCover?.body) ? world.softCover.body : SOFT_BODY;
+  const scene = { walls, creatures: melee ? [] : softCoverers(attacker, target, world), body };
   const judge = (p, square) => cornersOf(square).map((c) => judgeLine(p, attacker.eye, c, square, target, scene));
   let best = null;
 
