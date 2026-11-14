@@ -30,7 +30,16 @@ const glyphs = new Map();
  * another token, or targeting, only reads it; swapping back to a token already worked out is free.
  */
 const pairs = new Map();
-export const invalidate = () => pairs.clear();
+/**
+ * Bumped with every clear. A pass that waited a frame past a clear holds results worked out before
+ * the change; it stops instead of writing them into the fresh cache, where the next pass would keep
+ * them (stale icons until the next world change).
+ */
+let generation = 0;
+export const invalidate = () => {
+  pairs.clear();
+  generation++;
+};
 
 const enabled = () => {
   try {
@@ -97,6 +106,7 @@ const nextFrame = () => new Promise((resolve) => (globalThis.requestAnimationFra
  */
 async function recompute() {
   const id = ++run;
+  const gen = generation;
   const next = new Map();
   const from = enabled() ? viewer() : null;
   if (from) {
@@ -112,11 +122,12 @@ async function recompute() {
     }
     let start = performance.now();
     // Waits a frame only once this one's budget is spent; true when the pass is no longer wanted.
+    // Every clear also schedules a new pass, so stopping on one loses nothing.
     const over = () => performance.now() - start > FRAME_BUDGET_MS;
     const pause = async () => {
       await nextFrame();
       start = performance.now();
-      return id !== run || !canvas?.ready;
+      return id !== run || gen !== generation || !canvas?.ready;
     };
     try {
       // A few tokens at a time: cover for each, then perception (pf1-lighting) asked once for those
