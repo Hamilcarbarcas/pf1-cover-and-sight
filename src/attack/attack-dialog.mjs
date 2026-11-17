@@ -95,6 +95,34 @@ function pickedTargets(actionUse) {
   return null;
 }
 
+/* -------------------------------------------- */
+/*  Without a canvas (§ 10.21)                  */
+/* -------------------------------------------- */
+
+let remoteAssess = null;
+
+/**
+ * A client with no canvas (party-tablets) cannot run `assess`. It registers
+ * `(attacker, target, { mode, actionUse }) => { cover: { grade }, concealment: { grade } } | null`, answering
+ * from facts a client with a canvas worked out. `attacker` may be null there. Used only while
+ * `canvas.ready` is false. Returns an unregister function.
+ */
+export function registerRemoteAssess(fn) {
+  remoteAssess = fn;
+  return () => { if (remoteAssess === fn) remoteAssess = null; };
+}
+
+function assessFor(attacker, target, mode, actionUse) {
+  if (canvas?.ready) return attacker ? assess(attacker, target, { mode }) : null;
+  if (!remoteAssess) return null;
+  try {
+    return remoteAssess(attacker, target, { mode, actionUse }) ?? null;
+  } catch (err) {
+    console.error(`${MODULE_ID} | attack dialog: remote cover failed`, err);
+    return null;
+  }
+}
+
 /**
  * The computed cover and concealment for this use, with a reason per target.
  * @returns {{cover: string, concealment: string, reasons: string[], noTarget: boolean}}
@@ -110,12 +138,13 @@ export function defaultsFor(actionUse, { targets: given } = {}) {
   let concealment = "none";
   const reasons = [];
   for (const target of targets) {
-    const result = attacker ? assess(attacker, target, { mode }) : null;
-    const c = result?.cover.grade ?? "none";
-    const k = result?.concealment.grade ?? "none";
+    const result = assessFor(attacker, target, mode, actionUse);
+    const c = result?.cover?.grade ?? "none";
+    const k = result?.concealment?.grade ?? "none";
     cover = worst(COVER_CHOICES, cover, c);
     concealment = worst(CONCEALMENTS, concealment, k);
-    const hidden = result ? ` (${Math.round(result.cover.hidden * 100)}% hidden${result.cover.soft ? ", soft" : ""})` : "";
+    const hidden = result?.remote ? ` (${loc("PF1CS.Dialog.Remote", null, "from the table")})`
+      : result ? ` (${Math.round(result.cover.hidden * 100)}% hidden${result.cover.soft ? ", soft" : ""})` : "";
     reasons.push(`${target.name}: ${c}${hidden}; concealment ${k}`);
   }
   const ignores = ignoresFor(actionUse);

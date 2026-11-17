@@ -6,6 +6,10 @@ matching each release tag.
 ## [Unreleased]
 
 ### Added
+
+- **Attack dialog on a client without a canvas** (party-tablets): `api.attack.registerRemoteAssess(fn)`
+  lets such a client pre-fill cover and concealment from facts worked out on the GM's or a display's
+  screen. The dialog and its overrides are unchanged.
 - **Sight over walls**: tokens see each other over walls lower than the line between them, drawn
   above the fog with an amber outline. Wall umbras keep the ground just behind a low wall fogged from
   above, with depth shading; opaque raised tiles and shadow-casting Floor Height tops are surfaces;

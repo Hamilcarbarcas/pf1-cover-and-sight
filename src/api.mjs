@@ -12,7 +12,7 @@ import {
 import { concealmentApi } from "./concealment/concealment.mjs";
 import { sceneConcealment } from "./concealment/sources.mjs";
 import { coverApi } from "./cover/cover.mjs";
-import { FORM_CONCEALMENT, FORM_COVER, SHARED_KEY, defaultsFor, registerAttackTargets } from "./attack/attack-dialog.mjs";
+import { FORM_CONCEALMENT, FORM_COVER, SHARED_KEY, defaultsFor, registerAttackTargets, registerRemoteAssess } from "./attack/attack-dialog.mjs";
 import { ROLLED_HOOK } from "./attack/miss-chance.mjs";
 import { iconsApi } from "./display/icons.mjs";
 import { migrate } from "./migrate.mjs";
@@ -24,7 +24,7 @@ export const api = {
   /** Cover between two tokens: `assess(from, to, { mode })`, and `explain` to draw it. */
   cover: coverApi,
   /** The attack dialog: computed defaults for a use, the form keys, where the choice lands on `shared`. */
-  attack: { defaultsFor, registerAttackTargets, FORM_COVER, FORM_CONCEALMENT, SHARED_KEY, ROLLED_HOOK },
+  attack: { defaultsFor, registerAttackTargets, registerRemoteAssess, FORM_COVER, FORM_CONCEALMENT, SHARED_KEY, ROLLED_HOOK },
   /** Icons on tokens relative to the token you see through: `viewer()`, `current()`, `refresh()`. */
   icons: iconsApi,
   floorHeight: floorHeightApi,

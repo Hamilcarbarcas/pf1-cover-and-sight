@@ -71,6 +71,7 @@
     },
     "Dialog": {
       "Heading": "Cover & Concealment",
+      "Remote": "from the table",
       "CoverLabel": "Cover",
       "ConcealmentLabel": "Concealment",
       "Auto": "(auto)",
