@@ -66,7 +66,7 @@ function warnNoTop(region) {
   if (game.user.isGM) ui.notifications.warn(message);
 }
 
-/** @returns {{region: RegionDocument, top: number, castShadows: boolean}[]} */
+/** @returns {{region: RegionDocument, bottom: number, top: number, castShadows: boolean}[]} */
 function floorsOf(scene) {
   let floors = index.get(scene.id);
   if (floors) return floors;
@@ -80,9 +80,11 @@ function floorsOf(scene) {
       warnNoTop(region);
       continue;
     }
+    // § 2.2: a token below the bottom is under the region, not on it.
+    const bottom = Number.isFinite(region.elevation.bottom) ? region.elevation.bottom : -Infinity;
     // § 2.1: any one behavior casting shadows makes the region a surface.
     const castShadows = behaviors.some((b) => b.system.castShadows);
-    floors.push({ region, top, castShadows });
+    floors.push({ region, bottom, top, castShadows });
   }
   floors.sort((a, b) => b.top - a.top);
   index.set(scene.id, floors);
@@ -93,8 +95,10 @@ function floorsOf(scene) {
 /*  Floor lookup (§ 4)                          */
 /* -------------------------------------------- */
 
-function floorIn(floors, point) {
-  for (const { region, top } of floors) {
+/** The highest floor at a point among regions whose bottom is at or below `elevation` (§ 2.2). */
+function floorIn(floors, point, elevation = Infinity) {
+  for (const { region, bottom, top } of floors) {
+    if (bottom > elevation + T_EPSILON) continue;
     if (!region.bounds.contains(point.x, point.y)) continue;
     if (region.polygonTree.testPoint(point)) return top;
   }
@@ -107,10 +111,13 @@ export function floorRegions(scene = canvas?.scene) {
   return floorsOf(scene);
 }
 
-/** The floor elevation at a point on a scene. */
-export function floorAt(point, scene = canvas?.scene) {
+/**
+ * The floor elevation at a point on a scene. Given an elevation, only regions whose bottom is at or
+ * below it count, so a point under a raised walkway answers the ground (§ 2.2).
+ */
+export function floorAt(point, scene = canvas?.scene, elevation = Infinity) {
   if (!scene || !isEnabled()) return BASE_FLOOR;
-  return floorIn(floorsOf(scene), point);
+  return floorIn(floorsOf(scene), point, elevation);
 }
 
 /* -------------------------------------------- */
@@ -149,13 +156,15 @@ function crossings(a, b, floors) {
   return ts.filter((t, i) => (i === 0) || (t - ts[i - 1] > T_EPSILON));
 }
 
-// The floor along a→b as runs, each starting at its t. Sampled at interval midpoints, never on
-// a boundary, so re-processing a path that already carries hops at its crossings is a no-op.
-function profile(a, b, floors) {
+// The floor along a→b as runs, each starting at its t, for a token setting out at `elevation`.
+// Sampled at interval midpoints, never on a boundary, so re-processing a path that already carries
+// hops at its crossings is a no-op. Each interval is judged from the floor the token reached in the
+// one before, so it climbs stairs onto a landing but walks on under one it started below (§ 2.2).
+function profile(a, b, floors, elevation) {
   const cuts = [0, ...crossings(a, b, floors), 1];
   const runs = [];
   for (let i = 0; i < cuts.length - 1; i++) {
-    const floor = floorIn(floors, lerp(a, b, (cuts[i] + cuts[i + 1]) / 2));
+    const floor = floorIn(floors, lerp(a, b, (cuts[i] + cuts[i + 1]) / 2), runs.at(-1)?.floor ?? elevation);
     if (runs.at(-1)?.floor !== floor) runs.push({ t: cuts[i], floor });
   }
   return runs;
@@ -181,8 +190,21 @@ function followFloors(doc, waypoints, floors) {
       action: raw.action ?? prev.action
     };
 
-    // `displace` is core's own repositioning, and these hops.
+    // `displace` is core's own repositioning, and these hops. A relocation that lands inside a floor
+    // region, below its top, is put on the top: core's Teleport Token clamps the arriving elevation
+    // into the destination region, so 0 into a 12 to 15 stair arrives at 12 (§ 2.3). The hops are
+    // zero-length and already on their floor.
     if (next.action === "displace") {
+      if ((next.x !== prev.x) || (next.y !== prev.y)) {
+        const floor = floorIn(floors, doc.getCenterPoint(next), next.elevation);
+        if (floor > next.elevation) {
+          next.elevation = floor;
+          out.push({ ...raw, elevation: floor });
+          edited = true;
+          prev = next;
+          continue;
+        }
+      }
       out.push(raw);
       prev = next;
       continue;
@@ -201,8 +223,8 @@ function followFloors(doc, waypoints, floors) {
     const b = doc.getCenterPoint(next);
     const teleport = !!CONFIG.Token.movement.actions[next.action]?.teleport;
     const runs = teleport
-      ? [{ t: 0, floor: floorIn(floors, a) }, { t: 1, floor: floorIn(floors, b) }]
-      : profile(a, b, floors);
+      ? [{ t: 0, floor: floorIn(floors, a, prev.elevation) }, { t: 1, floor: floorIn(floors, b, prev.elevation) }]
+      : profile(a, b, floors, prev.elevation);
 
     // Only a token standing on the floor it is leaving follows the floor; a flyer keeps its height,
     // and keeps core's snap with it.
@@ -261,7 +283,7 @@ function resolveWaypoints(doc, waypoints, floors) {
     };
     const snapOnly = raw.snapped && (next.elevation !== prev.elevation)
       && (next.elevation === snapElevation(prev.elevation, grid));
-    if (snapOnly && (floorIn(floors, doc.getCenterPoint(prev)) === prev.elevation)) {
+    if (snapOnly && (floorIn(floors, doc.getCenterPoint(prev), prev.elevation) === prev.elevation)) {
       next.elevation = prev.elevation;
       normalized = true;
     }
@@ -391,11 +413,11 @@ Hooks.once("setup", () => {
 
 /** Console and API surface (pf1-cover-and-sight `api.floorHeight`). */
 export const floorHeightApi = {
-  /** The floor elevation at a point, on the viewed scene unless one is given. */
-  floorAt: (point, scene) => floorAt(point, scene),
+  /** The floor elevation at a point, on the viewed scene unless one is given; for feet at `elevation` if given. */
+  floorAt: (point, scene, elevation) => floorAt(point, scene, elevation),
   /** The floor regions on a scene, highest first. */
-  regions: (scene = canvas?.scene) => (scene ? floorsOf(scene).map(({ region, top, castShadows }) =>
-    ({ id: region.id, name: region.name, top, castShadows })) : []),
+  regions: (scene = canvas?.scene) => (scene ? floorsOf(scene).map(({ region, bottom, top, castShadows }) =>
+    ({ id: region.id, name: region.name, bottom, top, castShadows })) : []),
   /** Bumped whenever floors may have changed; also announced on the hook below. */
   get generation() {
     return generation;

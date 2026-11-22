@@ -46,7 +46,7 @@ const EDGE_SAMPLE_PX = 20;
 /** The reveal mode a tile carries; Whole tile unless set. */
 export const revealModeOf = (doc) => flagOf(doc, FLAG_REVEAL) ?? REVEAL_MODES.WHOLE;
 
-const stats = { builds: 0, shapes: 0, lastBuild: null };
+const stats = { builds: 0, shapes: 0, reachClips: 0, lastBuild: null };
 
 /** § 13.4.4: per elevation, the union of the Whole tiles revealed there, while the same tiles are. */
 const wholeUnions = new Map();
@@ -129,6 +129,85 @@ function limitsReach(visionSource, shape, elevation) {
   }
   const { x, y } = visionSource.origin;
   return shape.polygons.some(({ points }) => reaches(...closestOnRing(points, x, y)));
+}
+
+// § 13.4.6: rays around the eye for the reach outline, and halvings per ray (reach to 1/4096 of the
+// farthest ring point).
+const REACH_RAYS = 120;
+const REACH_STEPS = 12;
+
+/**
+ * § 13.4.6: rings with whatever lies past Limits' reach cut away, at the rings' height. Limits'
+ * reach along one ray only shrinks with distance (range spent never comes back), so each ray is
+ * halved to its last reachable point and the rays make a star around the eye. Only rays toward the
+ * rings are cast. Returns the same array when nothing is past reach.
+ */
+function clipToReach(visionSource, rings, elevation) {
+  if (!rings.length || (typeof visionSource._testLimit !== "function")) return rings;
+  const { x: ox, y: oy } = visionSource.origin;
+  const box = rings[0].getBounds();
+  for (const ring of rings.slice(1)) box.enlarge(ring.getBounds());
+  const corners = [[box.x, box.y], [box.right, box.y], [box.right, box.bottom], [box.x, box.bottom]];
+  const far = Math.max(...corners.map(([x, y]) => Math.hypot(x - ox, y - oy)));
+  if (!(far > 0)) return rings;
+
+  // The rings' angular span about the eye, with a ray's margin; all rays if the eye is inside the box.
+  const step = (Math.PI * 2) / REACH_RAYS;
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  let center = null;
+  let lo = -Math.PI;
+  let hi = Math.PI;
+  if (!box.contains(ox, oy)) {
+    center = Math.atan2(box.center.y - oy, box.center.x - ox);
+    const deltas = corners.map(([x, y]) => wrap(Math.atan2(y - oy, x - ox) - center));
+    lo = Math.min(...deltas) - step;
+    hi = Math.max(...deltas) + step;
+  }
+
+  const point = { x: 0, y: 0, elevation };
+  const reaches = (cos, sin, r) => {
+    point.x = ox + (r * cos);
+    point.y = oy + (r * sin);
+    return visionSource._testLimit(LIMIT_MODE, point);
+  };
+  const radii = new Float64Array(REACH_RAYS);
+  let cut = false;
+  for (let k = 0; k < REACH_RAYS; k++) {
+    const angle = k * step;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    // Outside the span: nothing to cut, so past every ring.
+    if ((center !== null) && !((wrap(angle - center) >= lo) && (wrap(angle - center) <= hi))) {
+      radii[k] = far * 2;
+      continue;
+    }
+    if (reaches(cos, sin, far)) {
+      radii[k] = far * 2;
+      continue;
+    }
+    cut = true;
+    let a = 0;
+    let b = far;
+    for (let s = 0; s < REACH_STEPS; s++) {
+      const m = (a + b) / 2;
+      if (reaches(cos, sin, m)) a = m;
+      else b = m;
+    }
+    radii[k] = a;
+  }
+  if (!cut) return rings;
+
+  const star = [];
+  for (let k = 0; k < REACH_RAYS; k++) {
+    star.push(ox + (radii[k] * Math.cos(k * step)), oy + (radii[k] * Math.sin(k * step)));
+  }
+  const c = new ClipperLib.Clipper();
+  c.AddPaths(rings.map(toPath), ClipperLib.PolyType.ptSubject, true);
+  c.AddPath(toPath(new PIXI.Polygon(star)), ClipperLib.PolyType.ptClip, true);
+  const out = new ClipperLib.Paths();
+  c.Execute(ClipperLib.ClipType.ctIntersection, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+  stats.reachClips++;
+  return toPolygons(out);
 }
 
 // Tile id -> {generation, polygons, bounds}: the inset reveal shape, rebuilt when surfaces change.
@@ -463,6 +542,7 @@ export function revealsFor(visionSource, helpers) {
   let seen = 0;
   let skipped = 0;
   let ops = 0;
+  let clipped = 0;
   for (const surface of surfaces()) {
     if ((surface.kind !== "tile") || !(surface.elevation > eye)) continue;
     const tile = surface.source;
@@ -508,24 +588,30 @@ export function revealsFor(visionSource, helpers) {
     // § 13.4.4: the same rings for the same tiles, so everything downstream can tell nothing changed.
     const wholeOnly = !piece.paths.length;
     const known = wholeOnly ? wholeUnions.get(elevation) : null;
+    let made;
     if (known && (known.shapes.length === piece.shapes.length) && known.shapes.every((s, i) => s === piece.shapes[i])) {
-      rings.push(...known.rings);
-      continue;
+      made = known.rings;
+    } else {
+      const c = new ClipperLib.Clipper();
+      c.AddPaths([...piece.paths, ...piece.shapes.flatMap((shape) => shape.polygons.map(toPath))], ClipperLib.PolyType.ptSubject, true);
+      const out = new ClipperLib.Paths();
+      c.Execute(ClipperLib.ClipType.ctUnion, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+      ops++;
+      made = toPolygons(out);
+      for (const ring of made) ring.elevation = elevation;
+      if (wholeOnly) wholeUnions.set(elevation, { shapes: piece.shapes, rings: made });
     }
-    const c = new ClipperLib.Clipper();
-    c.AddPaths([...piece.paths, ...piece.shapes.flatMap((shape) => shape.polygons.map(toPath))], ClipperLib.PolyType.ptSubject, true);
-    const out = new ClipperLib.Paths();
-    c.Execute(ClipperLib.ClipType.ctUnion, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
-    ops++;
-    const made = toPolygons(out);
-    for (const ring of made) {
-      ring.elevation = elevation;
-      rings.push(ring);
+    // § 13.4.6: nothing past Limits' reach, in any mode.
+    const shown = clipToReach(visionSource, made, elevation);
+    if (shown !== made) {
+      ops++;
+      clipped++;
+      for (const ring of shown) ring.elevation = elevation;
     }
-    if (wholeOnly) wholeUnions.set(elevation, { shapes: piece.shapes, rings: made });
+    rings.push(...shown);
   }
   stats.builds++;
-  stats.lastBuild = { observer: visionSource.object?.name, whole, whole3d, seen, skipped, ops, rings: rings.length,
+  stats.lastBuild = { observer: visionSource.object?.name, whole, whole3d, seen, skipped, clipped, ops, rings: rings.length,
     ms: +(performance.now() - t0).toFixed(2) };
   return rings;
 }

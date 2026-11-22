@@ -198,6 +198,9 @@ building stays unexplored. Nothing beneath a tile is ever revealed: the edge of 
 a couple of pixels, and a tile that is faded or hovered on your screen, or cut open around a token
 without vision, reveals nothing. A **Vision** roof cut away along your tokens' sight still shows
 everywhere else: the cut only shows ground you can see anyway.
+Nothing is revealed past where a fog or another Limits region ends your sight, in either mode. A
+single tile that wraps around a building (scaffolding merged into one tile) should be **Seen part**:
+as **Whole tile**, seeing its near side shows its far side through the building.
 
 ### Known limits
 
@@ -227,7 +230,8 @@ part way through the move, without adding to the distance moved.
 
 1. Draw a Region over the raised area.
 2. Set the region's **elevation**: the bottom where the area stands (usually 0) and the **top at the
-   height of the floor**. A 5 ft stack of crates is a region from 0 to 5.
+   height of the floor**. A 5 ft stack of crates is a region from 0 to 5. Tokens always stand on the
+   top; the bottom decides who can step onto it (see [Walkways and bridges](#walkways-and-bridges)).
 3. Add the **Floor Height** behavior. The region's top is the floor.
 4. Turn on **Cast Shadows** if the raised area should take part in sight and lighting (see
    [Shadows](#shadows)). It is off by default.
@@ -260,6 +264,22 @@ a 5 ft step and costs no extra movement. Undoing the move undoes the hop.
 
 Regions can overlap. Where they do, the highest top wins: a crate on a stage lifts a token to the
 crate's height while it stands on the crate, and back down to the stage when it steps off.
+
+### Walkways and bridges
+
+A token whose feet are below a region's bottom walks **under** it, not onto it. For a platform with
+open space beneath, raise the region's bottom off the ground:
+
+- Stairs up to a 10 ft landing: each step is a region from 0 to its height (2.5, 5, 7.5), and the
+  landing is a region from **7.5 to 10**.
+- A token climbing the stairs reaches 7.5, which is the landing's bottom, so it steps up onto the
+  landing at 10.
+- A token walking along the ground below is at 0, under the landing's bottom, so it passes
+  underneath at 0.
+
+The landing's bottom must be no higher than the top step, or tokens on the stairs pass under it too.
+The gap between the ground and the bottom is the headroom beneath; how tall the walker is does not
+matter.
 
 ### Cliffs and tall platforms
 
@@ -635,7 +655,10 @@ the cause is range, light, or the observer's vision cone.
 // The floor height at a point on the viewed scene.
 api.floorHeight.floorAt({ x: 1200, y: 800 });
 
-// Every floor region on the viewed scene, highest first, with whether it casts shadows.
+// The floor for feet at 0 there: regions whose bottom is above 0 are overhead, not floor.
+api.floorHeight.floorAt({ x: 1200, y: 800 }, canvas.scene, 0);
+
+// Every floor region on the viewed scene, highest first, with its bottom, top, and whether it casts shadows.
 api.floorHeight.regions();
 ```
 
