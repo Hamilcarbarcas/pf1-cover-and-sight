@@ -27,7 +27,7 @@
   - [Who follows the floor](#who-follows-the-floor)
   - [Stacked floors](#stacked-floors)
   - [Cliffs and tall platforms](#cliffs-and-tall-platforms)
-  - [Shadows](#shadows)
+  - [Floors and sight](#floors-and-sight)
   - [Known limits](#known-limits-1)
 - [Tile options](#tile-options)
   - [The tile sheet](#the-tile-sheet)
@@ -147,7 +147,7 @@ along that edge at the region's height.
 ### Roofs
 
 Every tile above the ground at full opacity, and not hidden, is a **surface**: a horizontal wall at
-its elevation. So is the top of every Floor Height region with **Cast Shadows** on. A surface tile
+its elevation. So is the top of every Floor Height region with **Affects Sight** on. A surface tile
 with **Restricts Light** (on the tile's Overhead tab) is a **roof**, which also hides tokens beneath
 it. Nothing else needs setting up.
 
@@ -233,8 +233,9 @@ part way through the move, without adding to the distance moved.
    height of the floor**. A 5 ft stack of crates is a region from 0 to 5. Tokens always stand on the
    top; the bottom decides who can step onto it (see [Walkways and bridges](#walkways-and-bridges)).
 3. Add the **Floor Height** behavior. The region's top is the floor.
-4. Turn on **Cast Shadows** if the raised area should take part in sight and lighting (see
-   [Shadows](#shadows)). It is off by default.
+4. Turn on **Affects Sight** if players looking over or past the raised area should see it at its real
+   height (see [Floors and sight](#floors-and-sight)). It is off by default. Turn it on for every
+   tier of stepped ground, such as an amphitheater or terraces.
 
 Floor heights do not have to match the grid: a 2.5 ft step next to a 5 ft one works, including when
 moving one square at a time with the arrow keys.
@@ -287,15 +288,15 @@ The region raises tokens; it does not block movement or sight at its edge. Where
 behave like a wall (a 30 ft cliff face), put a wall along it with the matching height, the same as
 any other wall. A crate needs nothing.
 
-### Shadows
+### Floors and sight
 
-With [wall umbras](#looking-down-over-a-wall) on, the behavior's **Cast Shadows** option decides
-whether the region counts as solid for sight and lighting.
+With [wall umbras](#looking-down-over-a-wall) on, the behavior's **Affects Sight** option decides
+whether sight uses the floor's height.
 
-- **On:** walls beside the region cast their shadows onto its top, and the region hides the lower
-  ground just past its edge from anyone looking down at it.
-- **Off (the default):** the region casts and catches no shadows and does not change the lighting.
-  Walls beside it shadow the ground beneath it as if it were not there.
+- **On:** walls are measured from the top of the floor, so a 20 ft wall on a 20 ft floor hides nothing
+  on that floor. The floor's edge also hides the lower ground just past it from anyone looking down.
+- **Off (the default):** sight ignores the floor and uses whatever ground is under it. A 20 ft wall on
+  a 20 ft floor then hides ground as a full 20 ft wall would.
 
 Either way, tokens still step up onto it.
 
@@ -590,7 +591,7 @@ These features used to be part of Astora Homebrew Mod. On a world that used them
   ```
 
   Floor Height behaviors made by astora-mod show as **Floor Height (legacy)** until migrated; the
-  migration replaces each with this module's Floor Height, keeping its name and Cast Shadows.
+  migration replaces each with this module's Floor Height, keeping its name and its Affects Sight setting.
 
 ## API
 

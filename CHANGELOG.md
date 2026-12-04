@@ -12,13 +12,13 @@ matching each release tag.
   screen. The dialog and its overrides are unchanged.
 - **Sight over walls**: tokens see each other over walls lower than the line between them, drawn
   above the fog with an amber outline. Wall umbras keep the ground just behind a low wall fogged from
-  above, with depth shading; opaque raised tiles and shadow-casting Floor Height tops are surfaces;
+  above, with depth shading measured from the floor it falls on; opaque raised tiles and Floor Height tops with **Affects Sight** on are surfaces;
   roofs hide what is under them and stay out of explored fog; raised tiles show over walls per their
   **Reveal** setting, never past where a Limits region (such as fog) ends sight; door icons follow
   the same rules. Wall umbras, reveals, and roofs seen from above need PF1 Lighting.
 - **Floor Height** region behavior: tokens standing on the ground step up onto raised areas and back
   down off them during the move, at no movement cost. Tokens below a region's bottom walk under it,
-  so a landing with a raised bottom has open space beneath. Optional **Cast Shadows**.
+  so a landing with a raised bottom has open space beneath. Optional **Affects Sight**.
 - **Tile options**: **Solid** tiles carry walls around their art up to their elevation; overhead
   options replacing Better Roofs (occlusion links, a tile hover fade switch, **Fade When Under**).
 - **Vault Height**: a token's tallest steppable wall, separate from wall-height's Token Height; only

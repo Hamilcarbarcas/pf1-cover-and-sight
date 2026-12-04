@@ -874,7 +874,8 @@ function bandsBySurface(visionSource, { eye, origin, config, bounds, maxScale })
   const umbras = [];
   const whole = [];
   // § 14.5: every band that lands or passes whole, for the depth mesh: walls as {a, b, k1, k2, top,
-  // floor}, planes as {surface, k, top, floor}. Built here because the merge below discards them.
+  // floor, height}, planes as {surface, k, top, floor, height}. `height` is the cell's own elevation,
+  // `floor` the plane it was tested at (§ 17). Built here because the merge below discards them.
   const shaded = [];
   let candidates = 0;
   let straddled = 0;
@@ -918,7 +919,7 @@ function bandsBySurface(visionSource, { eye, origin, config, bounds, maxScale })
         const band = umbraOf(s.a, s.b, s.bottom, s.top, origin, eye, scale, height + lift);
         if (!band || !leavesCell(band.probe, s.cell)) continue;
         if (!land(height, [band.polygon])) continue;
-        shaded.push({ a: s.a, b: s.b, k1: band.k1, k2: band.k2, top: s.top, floor: band.floor });
+        shaded.push({ a: s.a, b: s.b, k1: band.k1, k2: band.k2, top: s.top, floor: band.floor, height });
         if (!cast) {
           cast = true;
           umbras.push({ edge: s.edge, surface: null, top: s.top, joined: s.joined, under: true, ...band });
@@ -933,7 +934,8 @@ function bandsBySurface(visionSource, { eye, origin, config, bounds, maxScale })
     umbras.push({ edge: s.edge, surface: null, top: s.top, joined: s.joined, ...umbra });
     if (!leavesCell(umbra.probe, s.cell)) {
       whole.push(umbra.polygon);
-      shaded.push({ a: s.a, b: s.b, k1: umbra.k1, k2: umbra.k2, top: s.top, floor: umbra.floor });
+      shaded.push({ a: s.a, b: s.b, k1: umbra.k1, k2: umbra.k2, top: s.top, floor: umbra.floor,
+        height: s.floor });
       continue;
     }
     straddled++;
@@ -941,7 +943,7 @@ function bandsBySurface(visionSource, { eye, origin, config, bounds, maxScale })
       if (!(height < s.top)) continue;
       const band = (height === s.floor) ? umbra : umbraOf(s.a, s.b, s.bottom, s.top, origin, eye, scale, height + lift);
       if (band && land(height, [band.polygon])) {
-        shaded.push({ a: s.a, b: s.b, k1: band.k1, k2: band.k2, top: s.top, floor: band.floor });
+        shaded.push({ a: s.a, b: s.b, k1: band.k1, k2: band.k2, top: s.top, floor: band.floor, height });
       }
     }
   }
@@ -966,7 +968,7 @@ function bandsBySurface(visionSource, { eye, origin, config, bounds, maxScale })
       const projected = surface.polygons.map((p) => scaledAbout(p, origin, k));
       if (land(height, projected)) {
         planesCast++;
-        shaded.push({ surface, k, top: surface.elevation, floor: plane });
+        shaded.push({ surface, k, top: surface.elevation, floor: plane, height });
         umbras.push({ edge: null, surface, top: surface.elevation, floor: plane, k1: 1, k2: k,
           polygon: projected[0] });
       }
@@ -978,8 +980,11 @@ function bandsBySurface(visionSource, { eye, origin, config, bounds, maxScale })
     subject,
     clip: [...reached].flatMap((cell) => cell.polygons.filter((_, i) => cell.bounds[i].intersects(bounds))),
   }));
+  // § 14.5: a skipped surface's umbras lie on what is beneath it, so it is no floor here. The partition's
+  // own array when nothing is skipped, which is what clearedAbove caches on.
+  const floors = cells.some((c) => skipped(c.surface)) ? cells.filter((c) => !skipped(c.surface)) : cells;
   return {
-    umbras, whole, groups: landed, shaded, bandsMs: performance.now() - tBands,
+    umbras, whole, groups: landed, shaded, floors, bandsMs: performance.now() - tBands,
     report: { candidates, cells: cells.length, umbras: umbras.length, straddled, planes: planesCast, groups: groups.size },
   };
 }
@@ -1053,7 +1058,7 @@ function canDefer(hit, { generation, floors, surfaces: surfacesNow, eye, origin 
 /** The partition's rings live in the worker; a new partition means new rings. */
 let workerSurfaces = null;
 
-const EMPTY_UMBRAS = Object.freeze({ umbras: [], carve: [], carveBounds: [], shaded: [], depth: null });
+const EMPTY_UMBRAS = Object.freeze({ umbras: [], carve: [], carveBounds: [], shaded: [], floors: [], depth: null });
 
 /** Every wall umbra for one observer, as the band records. See {@link umbraSetFor}. */
 const umbrasFor = (visionSource) => umbraSetFor(visionSource).umbras;
@@ -1097,14 +1102,15 @@ function umbraSetFor(visionSource) {
 
   const key = { generation: umbraGeneration, floors, surfaces: surfacesNow };
   const bands = bandsBySurface(visionSource, { eye, origin, config, bounds, maxScale });
-  const { umbras, shaded, report } = bands;
+  const { umbras, shaded, floors: floorCells, report } = bands;
   // A lone band or nothing needs no merge; the rest may wait for the worker on a short move (§ 15).
   const mergeable = bands.groups.length || (bands.whole.length > 1);
   const defer = mergeable && canDefer(hit, { ...key, eye, origin });
   const carve = defer ? hit.set.carve : mergeBands(bands);
   // `depth` is built on first request (§ 14.5); undefined until then.
   // A copy of the origin: core writes the source's own in place.
-  const set = { umbras, carve, carveBounds: defer ? hit.set.carveBounds : carve.map((p) => p.getBounds()), shaded, eye,
+  const set = { umbras, carve, carveBounds: defer ? hit.set.carveBounds : carve.map((p) => p.getBounds()), shaded,
+    floors: floorCells, eye,
     origin: { x: origin.x, y: origin.y }, feet, bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
     depth: undefined };
   umbraCache.set(visionSource, { los, walls: wallGeneration, ...key, set });
@@ -1126,21 +1132,65 @@ function umbraSetFor(visionSource) {
   }
   return set;
 }
+/** Partition cells -> height -> the rings of every cell at or above it. */
+const clearedCache = new WeakMap();
+
 /**
- * § 14.5: one observer's umbras as a depth mesh for pf1-lighting (its §4.3.5): every band's corners
+ * § 14.5: what a height's depth mesh starts clean on: every cell at or above it, each wound alike. The
+ * same array for the same partition, so pf1-lighting keeps what it built from one while an observer moves.
+ */
+function clearedAbove(cells, height) {
+  let byHeight = clearedCache.get(cells);
+  if (!byHeight) clearedCache.set(cells, byHeight = new Map());
+  let rings = byHeight.get(height);
+  if (!rings) byHeight.set(height, rings = cells.filter((c) => c.elevation >= height).flatMap(({ polygons }) => {
+    const largest = polygons.reduce((m, p) => ((Math.abs(p.signedArea()) > Math.abs(m.signedArea())) ? p : m));
+    if (largest.signedArea() > 0) return polygons;
+    // Copies: a region's rings are core's own.
+    return polygons.map((p) => {
+      const copy = p.clone();
+      copy.reverseOrientation();
+      return copy;
+    });
+  }));
+  return rings;
+}
+
+/**
+ * § 14.5: one observer's umbras as depth meshes for pf1-lighting (its §4.3.5): every band's corners
  * carry the height the hidden part reaches there, over the full-depth setting. Behind one straight edge
  * at constant height that height is affine across the band (constant along lines parallel to the edge,
  * falling linearly with the scale `t` about the observer), so interpolating corner values is exact:
  * `h(t) = eye − (eye − top)·t − floor`. A plane casts its footprint at its full height and one band per
  * outline edge, which together are its projection. Cached on the umbra set, so on `los`.
- * @returns {{points: Float32Array, depths: Float32Array, indices: Uint16Array|Uint32Array}|null}
+ *
+ * One mesh per floor height, lowest first. A band made for a floor also crosses higher floors, where its
+ * depth is too great, so each mesh after the first clears every cell at or above its height before it
+ * draws. It may cross lower floors too: there it is the shallower, and the deepest wins.
+ * @returns {{points: Float32Array, depths: Float32Array, indices: Uint16Array|Uint32Array,
+ *   clear?: PIXI.Polygon[]}[]|null}
  */
 function depthMeshFor(set) {
   if (set.depth !== undefined) return set.depth;
   const full = fullDepth();
   if (!(full > 0) || !set.shaded?.length) return (set.depth = null);
 
-  const { eye, origin } = set;
+  const byHeight = new Map();
+  for (const band of set.shaded) {
+    const bands = byHeight.get(band.height);
+    if (bands) bands.push(band);
+    else byHeight.set(band.height, [band]);
+  }
+  const heights = [...byHeight.keys()].sort((a, b) => a - b);
+  return (set.depth = heights.map((height, i) => {
+    const mesh = depthMeshOf(set, byHeight.get(height), full);
+    if (i) mesh.clear = clearedAbove(set.floors, height);
+    return mesh;
+  }));
+}
+
+/** The depth mesh of some of a set's bands. */
+function depthMeshOf({ eye, origin }, bands, full) {
   const points = [];
   const depths = [];
   const indices = [];
@@ -1155,7 +1205,7 @@ function depthMeshFor(set) {
     indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
 
-  for (const band of set.shaded) {
+  for (const band of bands) {
     if (!band.surface) {
       quad(band.a, band.b, band.k1, band.k2, band.top, band.floor);
       continue;
@@ -1179,11 +1229,11 @@ function depthMeshFor(set) {
   }
 
   const vertexCount = points.length / 2;
-  return (set.depth = {
+  return {
     points: new Float32Array(points),
     depths: new Float32Array(depths),
     indices: (vertexCount > 65535) ? new Uint32Array(indices) : new Uint16Array(indices),
-  });
+  };
 }
 
 /** pf1-lighting's depth provider (§ 14.5), beside the carve; fail-open like it. */

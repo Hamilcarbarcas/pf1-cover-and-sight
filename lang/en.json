@@ -7,8 +7,8 @@
   "PF1CS": {
     "FloorHeight": {
       "CastShadows": {
-        "Label": "Cast Shadows",
-        "Hint": "Walls shadow its top, and it shadows lower ground."
+        "Label": "Affects Sight",
+        "Hint": "Sight uses this floor's height. Off: sight ignores this floor."
       }
     },
     "Settings": {
