@@ -178,7 +178,9 @@ it. Nothing else needs setting up.
 
 A tile below full opacity is not a surface. Its shape is traced from the visible part of its image,
 so transparent corners and margins (beside the stem of a T-shaped roof, say) are open ground. The
-tile's **Alpha Threshold** decides how opaque a pixel must be to count.
+tile's **Alpha Threshold** decides how opaque a pixel must be to count. Gaps narrower than half a
+square, such as the cracks between a boardwalk's planks, count as solid; a wider opening (a
+stairwell, a courtyard) stays open.
 
 ### Raised tiles
 

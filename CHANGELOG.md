@@ -12,7 +12,7 @@ matching each release tag.
   screen. The dialog and its overrides are unchanged.
 - **Sight over walls**: tokens see each other over walls lower than the line between them, drawn
   above the fog with an amber outline. Wall umbras keep the ground just behind a low wall fogged from
-  above, with depth shading measured from the floor it falls on; opaque raised tiles and Floor Height tops with **Affects Sight** on are surfaces;
+  above, with depth shading measured from the floor it falls on; opaque raised tiles (cracks narrower than half a square count as solid) and Floor Height tops with **Affects Sight** on are surfaces;
   roofs hide what is under them and stay out of explored fog; raised tiles show over walls per their
   **Reveal** setting, never past where a Limits region (such as fog) ends sight; door icons follow
   the same rules. Wall umbras, reveals, and roofs seen from above need PF1 Lighting.

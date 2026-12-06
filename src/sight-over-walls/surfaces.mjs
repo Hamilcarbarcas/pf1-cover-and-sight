@@ -247,10 +247,35 @@ const stats = { listBuilds: 0, partitionBuilds: 0, partitionHits: 0, lastList: n
 export const isSurfaceTile = (doc) => !doc.hidden && (doc.alpha >= 1) && Number.isFinite(doc.elevation)
   && (doc.elevation > GROUND);
 
+// § 13.2.1: gaps in a surface's art narrower than this, in grid squares, are closed.
+const SURFACE_CLOSE_SQUARES = 0.5;
+
+/**
+ * § 13.2.1: a surface's outline with narrow gaps closed (grown by half the width, then shrunk back), so
+ * the cracks between a boardwalk's planks are not ground the umbras reach up through. Core's vision blur
+ * and pf1-lighting's mask dilation would spread those hairline strips across the boards. A gap as wide as
+ * the cutoff or wider (a stairwell, a courtyard) survives, its corners rounded no more than miter joins do.
+ */
+function closedLoops(loops) {
+  const s = scale();
+  const half = (canvas.dimensions.size * SURFACE_CLOSE_SQUARES) / 2;
+  if (!(half > 0)) return loops;
+  const offset = (paths, d) => {
+    const o = new ClipperLib.ClipperOffset(2, 0.25 * s);
+    o.AddPaths(paths, ClipperLib.JoinType.jtMiter, ClipperLib.EndType.etClosedPolygon);
+    const out = new ClipperLib.Paths();
+    o.Execute(out, d * s);
+    return out;
+  };
+  const closed = fromPaths(offset(offset(toPaths(loops), half), -half));
+  return closed.length ? closed : loops;
+}
+
 function tileSurface(tile) {
   const shape = tileShape(tile);
   if (!shape) return null;
-  const { loops, bounds } = shape;
+  const loops = closedLoops(shape.loops);
+  const bounds = boundsOf(loops);
   return {
     id: `tile.${tile.id}`, kind: "tile", elevation: tile.document.elevation, source: tile, polygons: loops, bounds,
     // Even-odd across the trace's loops, so holes count (§ 12.2).
