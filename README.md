@@ -401,7 +401,9 @@ token icons come next.
   most cover (+4): **soft cover**. Each is a round body of its own height in the middle of its space
   (60% of its width, a setting), so a line skimming the edge of a neighbor's square doesn't count.
   Not counted: Tiny or smaller creatures, creatures more than one size smaller than the target, and
-  (setting) prone or dead creatures unless they are larger than the target.
+  (setting) prone or dead creatures unless they are larger than the target. A **mount** gives no
+  cover to its rider, nor to anything its rider attacks (with a riding module that tells this one
+  who rides what; astora's Mounting does).
 - **Adjacent melee:** every corner of the attacker's square counts, so its worst corner decides (the
   rules let any line give cover in melee). Each side picks its most favorable square.
 
@@ -696,6 +698,12 @@ r.concealment.grade;    // "none" | "normal" | "total": the target's own, the sc
 // red 50% or more). Logged to the console too.
 api.cover.explain(canvas.tokens.controlled[0], [...game.user.targets][0]);
 api.cover.clearExplain();
+
+// Creatures that never count as in the way between a pair (a rider's mount). The function gets the
+// attacker's and target's Tokens and returns token ids, Tokens, or TokenDocuments. Returns an
+// unregister function. Register from `setup`.
+const off = api.cover.registerExclusion("my-module.mounts", (from, to) => [mountOf(from), mountOf(to)]);
+api.cover.excludedBetween(from, to);    // the Set of excluded token ids for that pair
 ```
 
 ### Concealment API

@@ -138,6 +138,39 @@ await test("a token in between gives soft cover; a dead Medium one doesn't, by d
   assert.equal(cover.assess(a, t).cover.grade, "none");
 });
 
+await test("an excluded creature (a rider's mount) gives no soft cover to that pair only", () => {
+  const a = token("A", 0, 2);
+  const t = token("T", 6, 2);
+  const c = token("C", 0, 2); // on A's square, not riding M
+  token("M", 3, 2);
+  const off = cover.registerExclusion("test.mount", (from, to) => [from.id === "A" ? "M" : null, null]);
+  try {
+    assert.deepEqual([...cover.excludedBetween(a, t)], ["M"]);
+    assert.equal(cover.assess(a, t).cover.grade, "none");
+    assert.equal(cover.assess(c, t).cover.soft, true, "another attacker still sees M in the way");
+  } finally {
+    off();
+  }
+  assert.equal(cover.assess(a, t).cover.grade, "cover");
+});
+
+await test("a failing exclusion is logged and ignored", () => {
+  const a = token("A", 0, 2);
+  const t = token("T", 6, 2);
+  token("B", 3, 2);
+  const error = console.error;
+  console.error = () => {};
+  const off = cover.registerExclusion("test.broken", () => {
+    throw new Error("boom");
+  });
+  try {
+    assert.equal(cover.assess(a, t).cover.grade, "cover");
+  } finally {
+    off();
+    console.error = error;
+  }
+});
+
 await test("a Floor Height region's border is a wall of its height, for cover", () => {
   const a = token("A", 0, 2);
   const t = token("T", 6, 2);

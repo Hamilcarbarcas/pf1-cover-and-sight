@@ -140,15 +140,18 @@ export function bodyOf(tokenLike) {
   };
 }
 
-/** Every other token on the scene that could stand in a line between the two (soft cover). */
-export function creaturesNear(a, b) {
+/**
+ * Every other token on the scene that could stand in a line between the two (soft cover), less the
+ * token ids in `excluded` (§ 10.22: a rider's mount).
+ */
+export function creaturesNear(a, b, excluded = null) {
   const minX = Math.min(a.bounds.x, b.bounds.x);
   const minY = Math.min(a.bounds.y, b.bounds.y);
   const maxX = Math.max(a.bounds.x + a.bounds.width, b.bounds.x + b.bounds.width);
   const maxY = Math.max(a.bounds.y + a.bounds.height, b.bounds.y + b.bounds.height);
   const out = [];
   for (const token of canvas.tokens.placeables) {
-    if (token.id === a.id || token.id === b.id || !token.actor) continue;
+    if (token.id === a.id || token.id === b.id || !token.actor || excluded?.has(token.id)) continue;
     const r = token.bounds;
     if (r.x > maxX || r.x + r.width < minX || r.y > maxY || r.y + r.height < minY) continue;
     const body = bodyOf(token);

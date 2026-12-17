@@ -50,6 +50,42 @@ function bodyFraction() {
 }
 
 /* -------------------------------------------- */
+/*  Exclusions                                  */
+/* -------------------------------------------- */
+
+/**
+ * § 10.22: creatures that never stand between a given pair, whatever the geometry: a rider's mount
+ * covers neither the rider nor what the rider targets. Each function gets the attacker's and the
+ * target's Token and returns token ids, or Tokens and TokenDocuments (falsy entries are skipped).
+ */
+const exclusions = new Map();
+
+/** Register `(attackerToken, targetToken) => Iterable`; returns a function that unregisters it. */
+export function registerExclusion(id, fn) {
+  exclusions.set(id, fn);
+  return () => exclusions.delete(id);
+}
+
+/** The token ids every registered exclusion leaves out between these two, as a Set. */
+export function excludedBetween(from, to) {
+  const out = new Set();
+  const a = tokenOf(from);
+  const b = tokenOf(to);
+  if (!a || !b) return out;
+  for (const [id, fn] of exclusions) {
+    try {
+      for (const entry of fn(a, b) ?? []) {
+        const tokenId = typeof entry === "string" ? entry : entry?.id;
+        if (tokenId) out.add(tokenId);
+      }
+    } catch (err) {
+      console.error(`${MODULE_ID} | cover: exclusion "${id}" failed`, err);
+    }
+  }
+  return out;
+}
+
+/* -------------------------------------------- */
 /*  assess                                      */
 /* -------------------------------------------- */
 
@@ -73,7 +109,7 @@ export function assess(from, to, { mode = "auto", concealment = true } = {}) {
 
   const world = {
     walls: wallsBetween(attacker, target),
-    creatures: rules === "melee" ? [] : creaturesNear(attacker, target),
+    creatures: rules === "melee" ? [] : creaturesNear(attacker, target, excludedBetween(attacker.token, target.token)),
     pxPerFt,
     partialCover: setting(SETTING_PARTIAL),
     improvedCover: setting(SETTING_IMPROVED),
@@ -263,4 +299,4 @@ Hooks.once("init", () => {
 });
 
 /** Console and API surface (`api.cover`). */
-export const coverApi = { assess, explain, clearExplain, GRADES };
+export const coverApi = { assess, explain, clearExplain, registerExclusion, excludedBetween, GRADES };

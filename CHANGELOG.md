@@ -7,6 +7,9 @@ matching each release tag.
 
 ### Added
 
+- **Mounts give their riders no cover:** a mount doesn't give soft cover to its rider, nor to what
+  its rider attacks. A riding module says who rides what through `api.cover.registerExclusion(id, fn)`;
+  astora's Mounting does.
 - **Attack dialog on a client without a canvas** (party-tablets): `api.attack.registerRemoteAssess(fn)`
   lets such a client pre-fill cover and concealment from facts worked out on the GM's or a display's
   screen. The dialog and its overrides are unchanged.
