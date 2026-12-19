@@ -51,7 +51,8 @@ hooks.init.forEach((fn) => fn());
 function token(id, i, j, { size = 4, statuses = [], elevation = 0 } = {}) {
   const t = {
     id, name: id,
-    document: { elevation, width: 1, height: 1 },
+    // Token Height as token height automation sets it for a 6 ft Medium creature (6 × 0.95).
+    document: { elevation, width: 1, height: 1, flags: { "wall-height": { tokenHeight: 5.7 } } },
     bounds: new Rect(i * S, j * S, S, S),
     actor: { system: { traits: { size: { value: size } } }, statuses: new Set(statuses) },
   };

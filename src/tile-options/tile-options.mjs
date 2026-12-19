@@ -186,7 +186,7 @@ function onRenderTileConfig(app, element) {
       <div class="form-fields">
         <input type="checkbox" name="flags.${MODULE_ID}.${FLAG_SOLID}" ${solid ? "checked" : ""}>
       </div>
-      <p class="hint">Walls around its art, up to its elevation; they move with it. Uncheck for roofs.</p>
+      <p class="hint">Walls around its art, up to its elevation; they move with it. Tokens step onto it if it's within their Vault Height. Uncheck for roofs.</p>
     </div>
     <div class="form-group">
       <label>Reveal</label>

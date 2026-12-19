@@ -1,15 +1,14 @@
-// Vault Height – wall-height movement extension
+// Vault Height
 //
 // Adds a per-token "Vault Height" flag (flags.pf1-cover-and-sight.vaultHeight) that
-// overrides wall-height's Token Height for movement collision only, leaving
-// vision/LOS elevation unchanged.
+// overrides Token Height for movement collision only, leaving vision/LOS elevation unchanged.
 //
-// wall-height uses losHeight for both vision and movement: a token with
-// Token Height = 5 sees from elevation+5 AND can step over any wall whose
-// top < elevation+5. This patch lets you set a separate vault threshold.
+// Token Height alone decides both: a token with Token Height = 5 sees from elevation+5 AND can
+// step over any wall whose top < elevation+5. Vault Height sets a separate movement threshold.
+// Under wall-height the patch below applies it; under our own engine height-engine.mjs does.
 //
 // Public API (game.modules.get("pf1-cover-and-sight").api.heights):
-//   setVisionHeight(tokenOrDoc, value)          – sets wall-height tokenHeight flag
+//   setVisionHeight(tokenOrDoc, value)          – sets the Token Height flag (flags.wall-height.tokenHeight)
 //   setVaultHeight(tokenOrDoc, value)           – sets the vaultHeight flag
 //   setTokenHeights(tokenOrDoc, { visionHeight, vaultHeight })  – sets both in one update
 //
@@ -18,19 +17,16 @@
 //
 // Also narrows wall-height's lighting viewpoint to tokens with vision (see below).
 //
-// Requires: lib-wrapper, wall-height.
+// Requires: lib-wrapper.
 
 import { MODULE_ID, flagOf } from "../const.mjs";
-
-const WALL_HEIGHT_ID = "wall-height";
+import { WALL_HEIGHT_ID, eyeHeight, eyeOf, stepTopOf, wallHeightActive } from "./heights.mjs";
 const FLAG_KEY      = "vaultHeight";
 
 // ── Movement patch ──────────────────────────────────────────────────────────
 Hooks.once("init", () => {
-  if (!game.modules.get(WALL_HEIGHT_ID)?.active) {
-    console.log(`${MODULE_ID} | wall-height not active; vault-height patch skipped.`);
-    return;
-  }
+  // Our engine applies vault heights itself.
+  if (!wallHeightActive()) return;
 
   if (typeof libWrapper?.register !== "function") {
     console.error(`${MODULE_ID} | libWrapper not available; vault-height patch not registered.`);
@@ -51,7 +47,7 @@ Hooks.once("init", () => {
 
       const vaultHeight = flagOf(object.document, FLAG_KEY);
       if (vaultHeight > 0) {
-        object.t = object.document.elevation + vaultHeight;
+        object.t = stepTopOf(object);
       }
     },
     "WRAPPER"
@@ -71,7 +67,7 @@ Hooks.once("init", () => {
 // Lights a token carries are unaffected: its own light is traced from its own height, and a
 // pf1-lighting light effect carries advancedLighting at the bearer's eye height.
 Hooks.once("setup", () => {
-  if (!game.modules.get(WALL_HEIGHT_ID)?.active) return;
+  if (!wallHeightActive()) return;
   const wh = globalThis.WallHeight;
   if (typeof wh?.updateCurrentTokenElevation !== "function") {
     console.error(`${MODULE_ID} | WallHeight global not found; lighting viewpoint left as wall-height sets it.`);
@@ -121,7 +117,7 @@ Hooks.once("setup", () => {
       setEye(null);
       wh._token = null;
     } else if (token) {
-      setEye(token.losHeight);
+      setEye(eyeOf(token));
       wh._token = token;
     }
   };
@@ -140,10 +136,10 @@ Hooks.once("setup", () => {
 // ── Token config UI injection ───────────────────────────────────────────────
 
 function injectVaultHeightField(app, html) {
-  if (!game.modules.get(WALL_HEIGHT_ID)?.active) return;
-
   const root = html instanceof jQuery ? html[0] : html;
   if (root.querySelector(`input[name="flags.${MODULE_ID}.${FLAG_KEY}"]`)) return;
+  // Without wall-height, its Token Height field is ours to add.
+  if (!wallHeightActive()) injectTokenHeightField(app, root);
 
   // Prefer anchoring after wall-height's Token Height field so the fields sit together.
   // Fall back to lockRotation (a native field) when our hook fires before wall-height's  – 
@@ -174,6 +170,27 @@ function injectVaultHeightField(app, html) {
   app.setPosition?.({ height: "auto" });
 }
 
+/** wall-height's Token Height field, for when it is not active. Same flag, so either reads it. */
+function injectTokenHeightField(app, root) {
+  if (root.querySelector(`input[name="flags.${WALL_HEIGHT_ID}.tokenHeight"]`)) return;
+  const anchor = root.querySelector('[name="lockRotation"]')?.closest(".form-group");
+  if (!anchor) return;
+  const doc = app.token;
+  const own = Number(doc?.flags?.[WALL_HEIGHT_ID]?.tokenHeight) || 0;
+  const units = canvas.scene?.grid?.units ?? game.system?.grid?.units ?? "units";
+  const current = Math.round(eyeHeight(doc) * 100) / 100;
+  anchor.insertAdjacentHTML(
+    "afterend",
+    `<div class="form-group slim">
+      <label>Token Height <span class="units">(${units})</span></label>
+      <div class="form-fields">
+        <input type="number" step="any" name="flags.${WALL_HEIGHT_ID}.tokenHeight" placeholder="units" value="${own}">
+      </div>
+      <p class="hint">How far above its feet this token sees from. 0 = the default from this module's settings (now ${current}).</p>
+    </div>`
+  );
+}
+
 Hooks.on("renderTokenConfig", injectVaultHeightField);
 Hooks.on("renderPrototypeTokenConfig", injectVaultHeightField);
 
@@ -189,7 +206,8 @@ function resolveTokenDoc(input) {
 export async function setVisionHeight(tokenOrDoc, value) {
   const doc = resolveTokenDoc(tokenOrDoc);
   if (!doc) throw new Error(`${MODULE_ID} | setVisionHeight: invalid token argument`);
-  return doc.setFlag(WALL_HEIGHT_ID, "tokenHeight", value ?? 0);
+  // Not setFlag: it refuses the scope of a module that is not active.
+  return doc.update({ [`flags.${WALL_HEIGHT_ID}.tokenHeight`]: value ?? 0 });
 }
 
 export async function setVaultHeight(tokenOrDoc, value) {

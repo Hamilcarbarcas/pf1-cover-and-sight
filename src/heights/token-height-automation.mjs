@@ -27,8 +27,7 @@
 //   applyHeightsToAllActors()           → force-applies to every actor in game.actors
 
 import { MODULE_ID, LEGACY_ID } from "../const.mjs";
-
-const WALL_HEIGHT_ID = "wall-height";
+import { WALL_HEIGHT_ID, heightsReady } from "./heights.mjs";
 
 // Indices 0–8 matching PF1 size.value; SIZE_ORDER[size.value] gives the string key.
 const SIZE_ORDER = ["fine", "dim", "tiny", "sm", "med", "lg", "huge", "grg", "col"];
@@ -121,7 +120,7 @@ export async function applyHeightsToActor(actor, options = {}) {
 }
 
 async function applyHeights(actor, { force = false } = {}) {
-  if (!game.modules.get(WALL_HEIGHT_ID)?.active) return;
+  if (!heightsReady()) return;
   if (!force && !inputsChanged(actor)) return;
 
   const current = getCurrentInputs(actor);
@@ -178,7 +177,7 @@ export async function applyHeightsToAllActors() {
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "tokenHeightAutomation", {
     name: "Automatic Token Heights",
-    hint: "Automatically set wall-height vision height and vault height from actor data (height string, size, stature). Requires the wall-height module.",
+    hint: "Automatically set each token's Token Height (where it sees from) and Vault Height from actor data (height string, size, stature).",
     scope: "world",
     config: true,
     type: Boolean,

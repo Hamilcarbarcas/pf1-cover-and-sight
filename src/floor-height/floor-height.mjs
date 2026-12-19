@@ -4,18 +4,21 @@
 // A Region carrying the Floor Height behavior is a solid whose top is a floor.
 // Tokens standing on the ground step up onto it and back down off it, inside
 // the move, and floorAt() answers "how high is the ground here" for anything
-// else that asks.
+// else that asks. Solid tiles within a token's Vault Height are stepped onto
+// the same way (§ 10); floorAt() leaves those out.
 //
 // See DESIGN-floor-height.md. Section markers below point into it.
 // ===========================================================================
 
 import { MODULE_ID, LEGACY_ID } from "../const.mjs";
+import { stepTopOf } from "../heights/heights.mjs";
 
 const BEHAVIOR_TYPE = `${MODULE_ID}.floorHeight`;
 /** Behaviors made before the move; indexed alike until migrated (DESIGN.md § 10.1). */
 export const LEGACY_BEHAVIOR_TYPE = `${LEGACY_ID}.floorHeight`;
 const FLOOR_TYPES = new Set([BEHAVIOR_TYPE, LEGACY_BEHAVIOR_TYPE]);
 const SETTING_ENABLED = "floorHeight";
+const SETTING_TILES = "stepOntoTiles";
 /** Fired with the new generation whenever floors may have changed. */
 export const CHANGED_HOOK = `${MODULE_ID}.floorHeightChanged`;
 
@@ -41,6 +44,19 @@ function isEnabled() {
     }
   }
   return enabledCache;
+}
+
+let tilesCache = null;
+
+function tilesEnabled() {
+  if (tilesCache === null) {
+    try {
+      tilesCache = game.settings.get(MODULE_ID, SETTING_TILES);
+    } catch (_) {
+      return false;
+    }
+  }
+  return tilesCache;
 }
 
 // Floor regions per scene id, highest top first, so the first containing one wins.
@@ -121,6 +137,56 @@ export function floorAt(point, scene = canvas?.scene, elevation = Infinity) {
 }
 
 /* -------------------------------------------- */
+/*  Low tiles (§ 10)                            */
+/* -------------------------------------------- */
+
+/** Set by solid-walls, so this file needs nothing from the tile features. */
+let stepTiles = null;
+
+/**
+ * Say which tiles tokens may step onto: `provider()` returns the viewed scene's, each with
+ * `{ elevation, bounds, polygons, contains(point) }`.
+ */
+export function registerStepTiles(provider) {
+  stepTiles = provider;
+}
+
+/**
+ * What a token can stand on in its scene: the floor regions, and the low tiles in the same shape,
+ * highest top first. Tiles need their art, so only the viewed scene has any.
+ */
+function groundFor(doc) {
+  const scene = doc.parent;
+  const ground = { doc, floors: floorsOf(scene), tiles: [] };
+  if (!stepTiles || !tilesEnabled() || (scene !== canvas?.scene)) return ground;
+  ground.tiles = stepTiles().map(({ elevation, bounds, polygons, contains }) => ({ top: elevation,
+    region: { bounds, polygons, polygonTree: { testPoint: contains } } })).sort((a, b) => b.top - a.top);
+  return ground;
+}
+
+/**
+ * Where the token would stand at a point, coming from `elevation`: the floor there, or the highest
+ * tile it can step onto from that floor or from where it is.
+ * @returns {{floor: number, tile: boolean}}
+ */
+function standAt(ground, point, elevation) {
+  const floor = floorIn(ground.floors, point, elevation);
+  const reach = ground.tiles.length ? stepTopOf(ground.doc, Math.max(floor, elevation)) : floor;
+  for (const { region, top } of ground.tiles) {
+    if (top <= floor) break;
+    if ((top <= reach) && region.polygonTree.testPoint(point)) return { floor: top, tile: true };
+  }
+  return { floor, tile: false };
+}
+
+/**
+ * Is the token on the ground? Standing on what is under it, or still at the height of the floor
+ * beneath a low tile it could step onto (one placed under it, or it under one).
+ */
+const isStanding = (ground, at, point, elevation) => (at.floor === elevation)
+  || (at.tile && (floorIn(ground.floors, point, elevation) === elevation));
+
+/* -------------------------------------------- */
 /*  Floor along a path (§ 3)                    */
 /* -------------------------------------------- */
 
@@ -160,12 +226,16 @@ function crossings(a, b, floors) {
 // Sampled at interval midpoints, never on a boundary, so re-processing a path that already carries
 // hops at its crossings is a no-op. Each interval is judged from the floor the token reached in the
 // one before, so it climbs stairs onto a landing but walks on under one it started below (§ 2.2).
-function profile(a, b, floors, elevation) {
-  const cuts = [0, ...crossings(a, b, floors), 1];
+// Off a tile too tall to step down from, it keeps its height: no silent fall (§ 10).
+function profile(a, b, ground, elevation) {
+  const cuts = [0, ...crossings(a, b, [...ground.floors, ...ground.tiles]), 1];
   const runs = [];
   for (let i = 0; i < cuts.length - 1; i++) {
-    const floor = floorIn(floors, lerp(a, b, (cuts[i] + cuts[i + 1]) / 2), runs.at(-1)?.floor ?? elevation);
-    if (runs.at(-1)?.floor !== floor) runs.push({ t: cuts[i], floor });
+    const last = runs.at(-1);
+    const at = standAt(ground, lerp(a, b, (cuts[i] + cuts[i + 1]) / 2), last?.floor ?? elevation);
+    if (last?.tile && (last.floor > stepTopOf(ground.doc, at.floor))) continue;
+    if (last?.floor === at.floor) last.tile = at.tile;
+    else runs.push({ t: cuts[i], ...at });
   }
   return runs;
 }
@@ -174,7 +244,8 @@ function profile(a, b, floors, elevation) {
  * Insert a zero-cost `displace` hop wherever a standing token's path crosses a floor change.
  * @returns {object[]|null} The edited waypoints, or null when nothing changed
  */
-function followFloors(doc, waypoints, floors) {
+function followFloors(doc, waypoints, ground) {
+  const { floors } = ground;
   const s = doc._source;
   const grid = doc.parent.grid;
   let prev = { x: s.x, y: s.y, elevation: s.elevation, width: s.width, height: s.height, shape: s.shape,
@@ -193,7 +264,8 @@ function followFloors(doc, waypoints, floors) {
     // `displace` is core's own repositioning, and these hops. A relocation that lands inside a floor
     // region, below its top, is put on the top: core's Teleport Token clamps the arriving elevation
     // into the destination region, so 0 into a 12 to 15 stair arrives at 12 (§ 2.3). The hops are
-    // zero-length and already on their floor.
+    // zero-length and already on their floor. Regions only: a rider is carried by `displace`, and goes
+    // where its mount does.
     if (next.action === "displace") {
       if ((next.x !== prev.x) || (next.y !== prev.y)) {
         const floor = floorIn(floors, doc.getCenterPoint(next), next.elevation);
@@ -223,12 +295,12 @@ function followFloors(doc, waypoints, floors) {
     const b = doc.getCenterPoint(next);
     const teleport = !!CONFIG.Token.movement.actions[next.action]?.teleport;
     const runs = teleport
-      ? [{ t: 0, floor: floorIn(floors, a, prev.elevation) }, { t: 1, floor: floorIn(floors, b, prev.elevation) }]
-      : profile(a, b, floors, prev.elevation);
+      ? [{ t: 0, ...standAt(ground, a, prev.elevation) }, { t: 1, ...standAt(ground, b, prev.elevation) }]
+      : profile(a, b, ground, prev.elevation);
 
     // Only a token standing on the floor it is leaving follows the floor; a flyer keeps its height,
     // and keeps core's snap with it.
-    if (runs[0].floor !== prev.elevation) {
+    if (!isStanding(ground, runs[0], a, prev.elevation)) {
       out.push(raw);
       prev = next;
       continue;
@@ -236,6 +308,12 @@ function followFloors(doc, waypoints, floors) {
 
     let elevation = prev.elevation;
     if (!teleport) {
+      // Under a low tile already: up onto it first.
+      if (runs[0].floor !== elevation) {
+        elevation = runs[0].floor;
+        out.push({ x: prev.x, y: prev.y, elevation, action: "displace" });
+        edited = true;
+      }
       for (const run of runs.slice(1)) {
         const at = lerp(prev, next, run.t);
         const x = Math.round(at.x);
@@ -268,7 +346,7 @@ function followFloors(doc, waypoints, floors) {
  * which interpolates a collision point's elevation from these values. § 9.
  * @returns {{waypoints: object[], normalized: boolean}}
  */
-function resolveWaypoints(doc, waypoints, floors) {
+function resolveWaypoints(doc, waypoints, ground) {
   const s = doc._source;
   const grid = doc.parent.grid;
   let prev = { x: s.x, y: s.y, elevation: s.elevation, width: s.width, height: s.height, shape: s.shape,
@@ -283,9 +361,12 @@ function resolveWaypoints(doc, waypoints, floors) {
     };
     const snapOnly = raw.snapped && (next.elevation !== prev.elevation)
       && (next.elevation === snapElevation(prev.elevation, grid));
-    if (snapOnly && (floorIn(floors, doc.getCenterPoint(prev), prev.elevation) === prev.elevation)) {
-      next.elevation = prev.elevation;
-      normalized = true;
+    if (snapOnly) {
+      const center = doc.getCenterPoint(prev);
+      if (isStanding(ground, standAt(ground, center, prev.elevation), center, prev.elevation)) {
+        next.elevation = prev.elevation;
+        normalized = true;
+      }
     }
     prev = next;
     return next;
@@ -315,8 +396,8 @@ function applyFloors(doc, changed, options) {
   if (!isEnabled() || options.isUndo || options.isPaste) return;
   const scene = doc.parent;
   if (!scene) return;
-  const floors = floorsOf(scene);
-  if (!floors.length) return;
+  const ground = groundFor(doc);
+  if (!ground.floors.length && !ground.tiles.length) return;
 
   // Every interactive route arrives as waypoints, edited here before core reads and freezes them.
   // A plain position update (a macro, the API) gets the waypoint core would infer for it, so it
@@ -333,13 +414,13 @@ function applyFloors(doc, changed, options) {
     }];
   }
 
-  const resolved = resolveWaypoints(doc, requested, floors);
+  const resolved = resolveWaypoints(doc, requested, ground);
   const walked = constrained(doc, resolved.waypoints, movement?.constrainOptions);
   // Stopped before taking a step: core will find the same, and there is nothing to follow.
   if (walked && !walked.length) return;
 
   const path = walked ?? resolved.waypoints;
-  const edited = followFloors(doc, path, floors);
+  const edited = followFloors(doc, path, ground);
   // Nothing to change: leave the request as made, and core's own wall check reaches the same stop.
   if (!edited && !resolved.normalized) return;
 
@@ -377,6 +458,16 @@ Hooks.once("init", () => {
       enabledCache = value;
       invalidate();
     },
+  });
+
+  game.settings.register(MODULE_ID, SETTING_TILES, {
+    name: "Step onto low tiles",
+    hint: "Tokens step up onto Solid tiles no higher than their Vault Height above them, and back down. Needs Floor height on.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+    onChange: (value) => (tilesCache = value),
   });
 
   // § 2: the region's own elevation range is the solid; § 2.1: whether it casts shadows. Labels come
@@ -418,6 +509,16 @@ export const floorHeightApi = {
   /** The floor regions on a scene, highest first. */
   regions: (scene = canvas?.scene) => (scene ? floorsOf(scene).map(({ region, bottom, top, castShadows }) =>
     ({ id: region.id, name: region.name, bottom, top, castShadows })) : []),
+  /** Where a token stands now, and how high it can step: for "why didn't it step up?". */
+  explain(token) {
+    const doc = token?.document ?? token;
+    const ground = groundFor(doc);
+    const center = doc.getCenterPoint(doc._source);
+    const { elevation } = doc._source;
+    const at = standAt(ground, center, elevation);
+    return { elevation, ...at, standing: isStanding(ground, at, center, elevation), stepsUpTo: stepTopOf(doc, elevation),
+      tilesHere: ground.tiles.filter((t) => t.region.polygonTree.testPoint(center)).map((t) => t.top) };
+  },
   /** Bumped whenever floors may have changed; also announced on the hook below. */
   get generation() {
     return generation;

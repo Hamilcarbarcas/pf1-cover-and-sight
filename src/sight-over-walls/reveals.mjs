@@ -14,6 +14,7 @@
 import { tileShape, surfaces, surfaceGeneration } from "./surfaces.mjs";
 
 import { MODULE_ID, flagOf } from "../const.mjs";
+import { eyeOf } from "../heights/heights.mjs";
 export const FLAG_REVEAL = "revealMode";
 export const REVEAL_MODES = Object.freeze({ WHOLE: "whole", SEEN: "seen", OFF: "off" });
 
@@ -304,7 +305,7 @@ function openedReason(tile) {
   const box = tile.bounds;
   for (const token of canvas.tokens._getOccludableTokens()) {
     // § 12.15: a token occludes by its eye, which the occlusion pass now reads as its elevation.
-    if (Math.max(token.losHeight ?? 0, token.document.elevation) >= tile.document.elevation) continue;
+    if (Math.max(eyeOf(token) ?? 0, token.document.elevation) >= tile.document.elevation) continue;
     if ((mode === M.VISION) && token.vision?.active) continue;
     const r = Math.max(token.externalRadius, token.getLightRadius(token.document.occludable.radius));
     const c = token.center;
@@ -523,7 +524,7 @@ function seenPart(visionSource, eye, f, shape, helpers, candidates) {
  */
 export function revealsFor(visionSource, helpers) {
   const t0 = performance.now();
-  const eye = visionSource.object?.losHeight;
+  const eye = eyeOf(visionSource.object);
   const los = visionSource.los;
   if (!Number.isFinite(eye) || !los?.points?.length) return null;
   const origin = visionSource.origin;
@@ -621,7 +622,7 @@ export function revealsFor(visionSource, helpers) {
  * the revealed area in square grid units, before pf1-lighting trims it.
  */
 export function explainReveals(visionSource, helpers) {
-  const eye = visionSource?.object?.losHeight;
+  const eye = eyeOf(visionSource?.object);
   const los = visionSource?.los;
   if (!Number.isFinite(eye) || !los?.points?.length) return [];
   const origin = visionSource.origin;

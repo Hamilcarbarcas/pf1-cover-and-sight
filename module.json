@@ -29,11 +29,6 @@
         "id": "lib-wrapper",
         "type": "module",
         "reason": "Patches visibility, sight sweeps, occlusion, and token movement."
-      },
-      {
-        "id": "wall-height",
-        "type": "module",
-        "reason": "Wall and token heights."
       }
     ],
     "recommends": [

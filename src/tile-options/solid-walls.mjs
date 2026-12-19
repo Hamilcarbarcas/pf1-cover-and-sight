@@ -11,11 +11,11 @@
 // Design: DESIGN-sight-over-walls.md § 13.5. As built: DESIGN-tile-options.md § 6.
 // ===========================================================================
 
-import { tileShape, simplifyLoop } from "../sight-over-walls/surfaces.mjs";
-import { floorAt, CHANGED_HOOK as FLOOR_CHANGED_HOOK } from "../floor-height/floor-height.mjs";
+import { tileShape, simplifyLoop, surfaces } from "../sight-over-walls/surfaces.mjs";
+import { floorAt, registerStepTiles, CHANGED_HOOK as FLOOR_CHANGED_HOOK } from "../floor-height/floor-height.mjs";
 
 import { MODULE_ID, flagOf } from "../const.mjs";
-const WALL_HEIGHT_ID = "wall-height";
+import { WALL_HEIGHT_ID, heightsReady, wallBounds } from "../heights/heights.mjs";
 export const FLAG_SOLID = "solid";
 
 // Every edge this feature owns is keyed under this, so it never touches a drawn wall.
@@ -61,8 +61,8 @@ function edgesFor(tile) {
   const bottom = floorAt({ x: b.x + (b.width / 2), y: b.y + (b.height / 2) }, canvas.scene);
   if (!(top > bottom)) return { edges: [], signature: "" };
 
-  // Stands in for a Wall wherever an edge's owner is read: wall-height's getWallBounds (and
-  // pf1-lighting's wall mask, through it) read only `document.flags["wall-height"]`.
+  // Stands in for a Wall wherever an edge's owner is read: heights.mjs, wall-height's getWallBounds and
+  // pf1-lighting's wall mask read only `document.flags["wall-height"]`.
   const object = {
     id: `${EDGE_PREFIX}.${tile.id}`,
     tile,
@@ -191,7 +191,7 @@ function onRefreshTile(tile, flags) {
 export function listSolidWalls() {
   return [...owned].map(([tileId, { ids }]) => {
     const edge = canvas.edges.get([...ids][0]);
-    const { top, bottom } = edge?.object?.document?.flags?.[WALL_HEIGHT_ID] ?? {};
+    const { top, bottom } = edge ? wallBounds(edge.object) : {};
     return { tile: tileId, edges: ids.size, bottom, top };
   });
 }
@@ -205,11 +205,13 @@ export const solidWallStats = () => ({ ...stats, tiles: owned.size,
 
 /** Called from tile-options' init once it is not standing down. */
 export function registerSolidWalls() {
-  // Without wall-height these would be walls of unlimited height around every tile.
-  if (!game.modules.get(WALL_HEIGHT_ID)?.active) {
-    console.error(`${MODULE_ID} | solid-walls: wall-height is not active; solid tiles get no walls.`);
+  // Without heights these would be walls of unlimited height around every tile.
+  if (!heightsReady()) {
+    console.error(`${MODULE_ID} | solid-walls: no wall heights (neither wall-height nor libWrapper is active); solid tiles get no walls.`);
     return;
   }
+  // Low ones are stepped onto (DESIGN-floor-height.md § 10). The surface list is cached until a tile changes.
+  registerStepTiles(() => surfaces().filter((s) => (s.kind === "tile") && qualifies(s.source.document)));
   Hooks.on("initializeEdges", onInitializeEdges);
   Hooks.on("refreshTile", onRefreshTile);
   Hooks.on("createTile", (doc) => schedule(doc.id));

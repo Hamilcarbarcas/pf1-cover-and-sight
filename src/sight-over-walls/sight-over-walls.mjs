@@ -35,7 +35,9 @@ import {
 import { available as workerAvailable, submit as submitToWorker, forgetRings, workerStats } from "./umbra-worker-client.mjs";
 
 import { MODULE_ID } from "../const.mjs";
-const WALL_HEIGHT_ID = "wall-height";
+import {
+  WALL_HEIGHT_ID, edgeBounds, eyeHeight, eyeOf, heightsReady, sceneHeightsOn, wallBounds, wallHeightActive,
+} from "../heights/heights.mjs";
 const LIGHTING_ID = "pf1-lighting";
 const SETTING_ENABLED = "sightOverWalls";
 const SETTING_UMBRAS = "wallUmbras";
@@ -180,8 +182,8 @@ function getOutlineFilter() {
   return outlineFilter;
 }
 
-/** wall-height's per-scene switch; mirrors its getSceneSettings default. */
-const advancedVision = (scene) => scene?.flags?.[WALL_HEIGHT_ID]?.advancedVision ?? true;
+/** The per-scene height switch (heights.mjs). */
+const advancedVision = sceneHeightsOn;
 
 /* -------------------------------------------- */
 /*  Roofs (§ 12)                                */
@@ -308,7 +310,7 @@ function withEyeElevations(fn) {
   try {
     for (const token of canvas.tokens?._getOccludableTokens?.() ?? []) {
       const doc = token.document;
-      const eye = token.losHeight;
+      const eye = eyeOf(token);
       if (!Number.isFinite(eye) || !(eye > doc.elevation)) continue;
       raised.push([doc, doc.elevation]);
       doc.elevation = eye;
@@ -320,8 +322,10 @@ function withEyeElevations(fn) {
 }
 
 /** A token's height for occlusion: its eye under this model (§ 12.15), its feet otherwise. */
-const occluderHeight = (token) => (isEnabled() && Number.isFinite(token.losHeight)
-  ? Math.max(token.losHeight, token.document.elevation) : token.document.elevation);
+const occluderHeight = (token) => {
+  const eye = isEnabled() ? eyeOf(token) : undefined;
+  return Number.isFinite(eye) ? Math.max(eye, token.document.elevation) : token.document.elevation;
+};
 
 // Per token under a roof: whether its roof was cut away there at the last occlusion update.
 const lastOpen = new WeakMap();
@@ -387,7 +391,7 @@ function roofsFor(visionSource) {
   const all = planes();
   if (!all.length) return all;
   const feet = visionSource.object?.document?.elevation ?? 0;
-  const eye = visionSource.object?.losHeight ?? feet;
+  const eye = visionSource.object ? eyeOf(visionSource.object) : feet;
   const origin = visionSource.origin;
   return all.filter((r) => !((feet < r.elevation) && (r.elevation <= eye) && onRoof(r, origin)));
 }
@@ -411,7 +415,7 @@ function throughRoof(roof, a, b, z0, z1, inclusiveEnd = false) {
  * sightline to the token's feet passes through it (feet on the roof count).
  */
 function roofOver(visionSource, point, feet) {
-  const eye = visionSource.object?.losHeight;
+  const eye = eyeOf(visionSource.object);
   if (!Number.isFinite(eye) || !Number.isFinite(feet)) return null;
   for (const roof of roofsFor(visionSource)) {
     const h = roof.elevation;
@@ -458,13 +462,6 @@ function includesEdge(edge, origin, edgeTypes, config) {
 
   if (config.useThreshold && edge.applyThreshold("sight", origin, config.externalRadius ?? 0)) return false;
   return true;
-}
-
-// Only walls carry heights. Darkness and module edges block at any height.
-function edgeBounds(edge) {
-  const wall = edge.object;
-  if (edge.type !== "wall" || !wall?.document) return { bottom: -Infinity, top: Infinity };
-  return globalThis.WallHeight.getWallBounds(wall);
 }
 
 /**
@@ -564,13 +561,8 @@ function landingCandidates(source, point, eye) {
   return { elevation, above: above.sort((a, b) => a - b) };
 }
 
-// § 16.2: how tall an actor's token will stand. wall-height's losHeight reads only the document, so it
-// answers for a token not yet on the scene.
-function actorTokenHeight(actor) {
-  const { flags, width, height, texture } = actor.prototypeToken;
-  const losHeight = Object.getOwnPropertyDescriptor(foundry.canvas.placeables.Token.prototype, "losHeight")?.get;
-  return losHeight?.call({ document: { elevation: 0, flags, width, height, texture } }) ?? 0;
-}
+// § 16.2: how tall an actor's token will stand, from its prototype token, before it is on the scene.
+const actorTokenHeight = (actor) => eyeHeight(actor.prototypeToken);
 
 /**
  * Where something set down at a point lands for this token, and whether the token can see that spot,
@@ -583,8 +575,8 @@ function actorTokenHeight(actor) {
  * @returns {{elevation: number, clear: boolean}|null}
  */
 function landing(token, point, { actor } = {}) {
-  if (!token || !isEnabled() || !advancedVision(canvas.scene) || !globalThis.WallHeight) return null;
-  const eye = token.losHeight;
+  if (!token || !isEnabled() || !advancedVision(canvas.scene)) return null;
+  const eye = eyeOf(token);
   if (!Number.isFinite(eye)) return null;
   try {
     const source = sightlineSource(token);
@@ -637,7 +629,7 @@ function bumpUmbras() {
  */
 function provideUnexplored(visionSource) {
   if (!isEnabled() || !advancedVision(canvas.scene)) return null;
-  const eye = visionSource.object?.losHeight;
+  const eye = eyeOf(visionSource.object);
   if (!Number.isFinite(eye)) return null;
   const none = CONST.OCCLUSION_MODES.NONE;
   const out = [];
@@ -1071,7 +1063,7 @@ const umbrasFor = (visionSource) => umbraSetFor(visionSource).umbras;
 function umbraSetFor(visionSource) {
   const los = visionSource?.los;
   const config = los?.config;
-  const eye = visionSource?.object?.losHeight;
+  const eye = eyeOf(visionSource?.object);
   if (!config?.edgeTypes || !Number.isFinite(eye)) return EMPTY_UMBRAS;
 
   const floors = floorGeneration();
@@ -1314,7 +1306,7 @@ function overhangOf(token, cells) {
 }
 
 function tokensOverUmbras(visionSource) {
-  const eye = visionSource.object?.losHeight;
+  const eye = eyeOf(visionSource.object);
   const los = visionSource.los;
   if (!Number.isFinite(eye) || !los) return null;
   const { carve, carveBounds } = umbraSetFor(visionSource);
@@ -1383,7 +1375,7 @@ function onRefreshToken(token, flags) {
 
 /** § 12.17: a door icon is judged where the door stands: its bottom, the ground when it has none. */
 function doorFeet(doorControl) {
-  const { bottom } = globalThis.WallHeight.getWallBounds(doorControl.wall);
+  const { bottom } = wallBounds(doorControl.wall);
   return Number.isFinite(bottom) ? bottom : 0;
 }
 
@@ -1426,8 +1418,8 @@ function testLOS(wrapped, visionSource, mode, target, test) {
   if (result && !inUmbra && !underRoof) return true;
 
   // The second pass: blocked by a tall wall, in a wall umbra, or under a roof. Can its top be seen?
-  const eye = visionSource.object?.losHeight;
-  const top = target.losHeight;
+  const eye = eyeOf(visionSource.object);
+  const top = eyeOf(target);
   if (!Number.isFinite(eye) || !Number.isFinite(top)) return false;
 
   return sightlineClears(traceSightline(visionSource, test.point, eye, top));
@@ -1504,8 +1496,8 @@ function explain(observer, target) {
   const visionSource = observer?.vision;
   if (!visionSource?.active) return { error: "Observer has no active vision source." };
 
-  const eye = observer.losHeight;
-  const top = target.losHeight;
+  const eye = eyeOf(observer);
+  const top = eyeOf(target);
   const crossings = traceSightline(visionSource, target.center, eye, top);
   const umbra = umbraAt(visionSource, target.center);
   const roof = roofOver(visionSource, target.center, target.document.elevation);
@@ -1539,7 +1531,7 @@ function explainDoor(observer, wallOrId) {
   const wall = (typeof wallOrId === "string") ? canvas.walls.get(wallOrId) : wallOrId;
   const control = wall?.doorControl;
   if (!control) return { error: "No door control for that wall." };
-  const { bottom, top } = globalThis.WallHeight.getWallBounds(wall);
+  const { bottom, top } = wallBounds(wall);
   const ray = wall.toRay();
   const [x, y] = wall.midpoint;
   const [dx, dy] = [-ray.dy, ray.dx];
@@ -1554,7 +1546,7 @@ function explainDoor(observer, wallOrId) {
       underRoof: planeId(roofOver(visionSource, point, feet)),
     };
   });
-  return { eye: observer.losHeight, bottom, top, feet, visible: control.isVisible, sides };
+  return { eye: eyeOf(observer), bottom, top, feet, visible: control.isVisible, sides };
 }
 
 /** One observer's wall umbras, with the numbers that made them (§ 11.9). */
@@ -1713,7 +1705,7 @@ Hooks.once("init", () => {
     },
   });
 
-  if (!game.modules.get(WALL_HEIGHT_ID)?.active) return;
+  if (!heightsReady()) return;
   if (!game.modules.get("lib-wrapper")?.active) {
     console.error(`${MODULE_ID} | sight-over-walls: libWrapper not active; walls keep blocking at full height.`);
     return;
@@ -1727,8 +1719,10 @@ Hooks.once("init", () => {
     { perf_mode: "FAST" }
   );
   libWrapper.register(MODULE_ID, "foundry.canvas.placeables.Token.prototype.isVisible", isVisible, "WRAPPER");
-  // § 12.17: a WRAPPER runs outside wall-height's MIXED one.
-  libWrapper.register(MODULE_ID, "foundry.canvas.containers.DoorControl.prototype.isVisible", doorIsVisible, "WRAPPER");
+  // § 12.17: a WRAPPER runs outside wall-height's MIXED one. Our own engine has no door range test to undo.
+  if (wallHeightActive()) {
+    libWrapper.register(MODULE_ID, "foundry.canvas.containers.DoorControl.prototype.isVisible", doorIsVisible, "WRAPPER");
+  }
   // § 12.11: occlusion changes do not re-test visibility on their own.
   for (const method of ["_updateOcclusionMask", "_updateOcclusionStates"]) {
     libWrapper.register(MODULE_ID, `foundry.canvas.layers.CanvasOcclusionMask.prototype.${method}`,
@@ -1745,7 +1739,7 @@ Hooks.once("init", () => {
 
 // § 11.5: pf1-lighting publishes its API during its own init, which may run after this module's.
 Hooks.once("setup", () => {
-  if (!game.modules.get(WALL_HEIGHT_ID)?.active || !game.modules.get("lib-wrapper")?.active) return;
+  if (!heightsReady() || !game.modules.get("lib-wrapper")?.active) return;
   const api = game.modules.get(LIGHTING_ID)?.active ? game.modules.get(LIGHTING_ID).api : null;
   if (!api?.withheld) {
     console.error(`${MODULE_ID} | sight-over-walls: pf1-lighting with withheld regions not active; wall umbras off.`);

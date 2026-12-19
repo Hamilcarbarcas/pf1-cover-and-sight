@@ -2,7 +2,7 @@
 // and tokens as bodies.
 
 import { MODULE_ID } from "../const.mjs";
-import { edgeBounds, tokenHeights } from "../heights/wall-height.mjs";
+import { edgeBounds, tokenHeights } from "../heights/heights.mjs";
 import { floorRegions } from "../floor-height/floor-height.mjs";
 import { hullBetween, segmentMeetsHull } from "./geometry.mjs";
 

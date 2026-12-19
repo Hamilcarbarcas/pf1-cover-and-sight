@@ -60,7 +60,8 @@ for (const name of ["init", "setup"]) hooks[name]?.forEach((fn) => fn());
 function token(id, i, j, items = []) {
   const t = {
     id, name: id,
-    document: { elevation: 0, width: 1, height: 1, sight: { enabled: false } },
+    // Token Height as token height automation sets it for a 6 ft Medium creature (6 × 0.95).
+    document: { elevation: 0, width: 1, height: 1, sight: { enabled: false }, flags: { "wall-height": { tokenHeight: 5.7 } } },
     bounds: new Rect(i * S, j * S, S, S),
     actor: { system: { traits: { size: { value: 4 } } }, statuses: new Set(), items, itemFlags: { boolean: {} } },
   };

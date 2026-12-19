@@ -7,6 +7,18 @@ matching each release tag.
 
 ### Added
 
+- **Tokens step onto low tiles:** a token walking over a Solid tile no higher than its Vault Height rises
+  to the tile's elevation, so it shows on top of a crate instead of under it, and comes back down as it
+  walks off. Setting: **Step onto low tiles**.
+- **Vault Height is inclusive:** a wall exactly as high as a token's Vault Height is stepped over, as the
+  field says. Before, a 2 ft wall stopped a token with Vault Height 2.
+- **Wall and token heights without Wall Height:** with Wall Height not active, this module filters
+  sight, light, sound and movement by wall height itself, from Wall Height's own data, and adds its
+  fields (wall top and bottom, Token Height, Range Top, the scene switch) and wall labels. Wall Height
+  is optional and can be turned back on at any time. Its token height settings are copied over, so eye
+  heights stay the same.
+- **`api.heights` readers** (`wallBounds`, `edgeBounds`, `eyeOf`, `eyeHeight`, `vaultTopOf`,
+  `sceneOn`, `ready`, `provider`), answered by whichever module provides heights.
 - **Mounts give their riders no cover:** a mount doesn't give soft cover to its rider, nor to what
   its rider attacks. A riding module says who rides what through `api.cover.registerExclusion(id, fn)`;
   astora's Mounting does.

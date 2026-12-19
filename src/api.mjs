@@ -6,6 +6,7 @@ import { registerSolids, invalidateSurfaces, tileShape } from "./sight-over-wall
 import { floorHeightApi, floorRegions, floorAt } from "./floor-height/floor-height.mjs";
 import { tileOptionsApi } from "./tile-options/tile-options.mjs";
 import { setVisionHeight, setVaultHeight, setTokenHeights } from "./heights/vault-height.mjs";
+import { heightReaders } from "./heights/heights.mjs";
 import {
   computeActorHeight, applyHeightsToActor, applyHeightsToAllActors,
 } from "./heights/token-height-automation.mjs";
@@ -36,7 +37,13 @@ export const api = {
   floorAt,
   /** Restricts Light, fully opaque, not hidden. */
   isRoof,
+  /**
+   * Wall and token heights, from wall-height while it is active, else from this module (heights.mjs):
+   * `wallBounds(wall)`, `edgeBounds(edge)`, `eyeOf(token)`, `eyeHeight(token)`, `vaultTopOf(token)`,
+   * `sceneOn(scene)`, `ready()`, `provider()`; and the writers below.
+   */
   heights: {
+    ...heightReaders,
     setVisionHeight, setVaultHeight, setTokenHeights,
     computeActorHeight, applyHeightsToActor, applyHeightsToAllActors,
   },

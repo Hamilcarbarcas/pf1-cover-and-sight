@@ -13,7 +13,7 @@
 import { floorRegions, CHANGED_HOOK as FLOOR_CHANGED_HOOK } from "../floor-height/floor-height.mjs";
 
 import { MODULE_ID } from "../const.mjs";
-const WALL_HEIGHT_ID = "wall-height";
+import { eyeOf, heightsReady } from "../heights/heights.mjs";
 
 // Ground outside every surface; v13 has no levels (floor-height's BASE_FLOOR).
 const GROUND = 0;
@@ -500,7 +500,7 @@ export function listSurfaces() {
 
 /** One observer's partition: each cell's surface, elevation, and rings. */
 export function describePartition(token) {
-  const eye = token?.losHeight;
+  const eye = eyeOf(token);
   if (!Number.isFinite(eye)) return { error: "Token has no eye height." };
   return {
     eye,
@@ -513,7 +513,7 @@ let overlay = null;
 /** Draw an observer's partition, colored by elevation, labeled with each cell's height. */
 export function drawSurfaces(token) {
   clearSurfaces();
-  const eye = token?.losHeight;
+  const eye = eyeOf(token);
   if (!Number.isFinite(eye)) return 0;
   const cells = partitionFor(eye);
   const top = Math.max(1, ...cells.map((c) => c.elevation));
@@ -559,7 +559,7 @@ function onRefreshTile(tile, flags) {
 }
 
 Hooks.once("init", () => {
-  if (!game.modules.get(WALL_HEIGHT_ID)?.active) return;
+  if (!heightsReady()) return;
   for (const hook of ["createTile", "updateTile", "deleteTile", "canvasReady", FLOOR_CHANGED_HOOK]) {
     Hooks.on(hook, invalidate);
   }
