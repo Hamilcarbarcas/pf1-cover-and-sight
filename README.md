@@ -28,6 +28,8 @@
   - [Setting one up](#setting-one-up)
   - [Who follows the floor](#who-follows-the-floor)
   - [Stacked floors](#stacked-floors)
+  - [Scene levels](#scene-levels)
+  - [Walkways and bridges](#walkways-and-bridges)
   - [Stepping onto tiles](#stepping-onto-tiles)
   - [Cliffs and tall platforms](#cliffs-and-tall-platforms)
   - [Floors and sight](#floors-and-sight)
@@ -35,6 +37,7 @@
 - [Tile options](#tile-options)
   - [The tile sheet](#the-tile-sheet)
   - [Which tokens fade tiles](#which-tokens-fade-tiles)
+  - [Tokens beside low tiles](#tokens-beside-low-tiles)
   - [Moving from Better Roofs](#moving-from-better-roofs)
   - [Known limits](#known-limits-2)
 - [Cover](#cover)
@@ -50,7 +53,6 @@
   - [Vault height](#vault-height)
   - [Automatic token heights](#automatic-token-heights)
 - [Settings](#settings)
-- [Moving from Astora Homebrew Mod](#moving-from-astora-homebrew-mod)
 - [API](#api)
   - [Sight over walls API](#sight-over-walls-api)
   - [Floor Height API](#floor-height-api)
@@ -61,6 +63,7 @@
   - [Icons API](#icons-api)
   - [Token heights API](#token-heights-api)
   - [For other modules](#for-other-modules)
+- [Credits](#credits)
 
 ## Overview
 
@@ -68,7 +71,7 @@ Height-aware sight for Pathfinder 1e. Tokens see each other over walls lower tha
 them, the ground just behind a low wall stays fogged, raised tiles and Floor Height regions act as
 surfaces, and tokens step up onto raised floors. The Concealed condition carries a rolled miss chance
 on attack cards. Cover between two tokens is worked out from walls, heights, and creatures in the
-way; the attack dialog's cover and concealment choices, and the icons on tokens, are planned.
+way, and fills in the attack dialog's cover and concealment choices and the icons on tokens.
 
 ## Sight over walls
 
@@ -353,7 +356,7 @@ Four fields on a tile's **Overhead** tab, right under **Occlusion Modes**:
 
 | Field | Does |
 | --- | --- |
-| **Solid** | On by default. The tile gets walls around its art, from the floor beneath it up to its elevation, which everything in the game treats as walls you drew: they block vision, light, darkness, sound, and movement, by height. They move, turn, resize, and change height with the tile, and vanish when it is deleted. Tokens step onto it when it is within their Vault Height ([Stepping onto tiles](#stepping-onto-tiles)). Set a crate's elevation to its height. **Uncheck it for roofs**, or the roof's overhanging edge becomes a wall that keeps tokens out of the building. |
+| **Solid** | On by default. The tile gets walls around its art, from the floor beneath it up to its elevation, which everything in the game treats as walls you drew: they block vision, light, darkness, sound, and movement, by height. They move, turn, resize, and change height with the tile, and vanish when it is deleted. Tokens step onto it when it is within their Vault Height ([Stepping onto tiles](#stepping-onto-tiles)), and are drawn over it when it is low enough beside them ([Tokens beside low tiles](#tokens-beside-low-tiles)). Set a crate's elevation to its height. **Uncheck it for roofs**, or the roof's overhanging edge becomes a wall that keeps tokens out of the building. |
 | **Reveal** | *Whole tile* (default), *Seen part*, or *Off*: how this tile shows over walls to a token whose eyes are below it. See [Raised tiles](#raised-tiles). Replaces Better Roofs' *Reveals Fog of War*, lit by real lights and never explored. |
 | **Occlusion Link** | Any name. Tiles sharing it fade together when a *link source* among them fades. |
 | **Link Source** | Marks this tile as one that makes the others with its link fade. A tile that is not a source fades with them but does not set them off. |
@@ -363,7 +366,15 @@ under either fades both.
 
 **A roof that cuts away along your tokens' sight from outside but fades whole once a token is under
 it** (this module's *Fade When Under* on Foundry v13) is Foundry's own now: pick both **Fade** and
-**Vision** in **Occlusion Modes**. The migration below converts tiles that had it.
+**Vision** in **Occlusion Modes**. A GM converts tiles that had it in the console, first as a dry run
+that only reports them:
+
+```js
+await game.modules.get("pf1-cover-and-sight").api.migrate();                    // report only
+await game.modules.get("pf1-cover-and-sight").api.migrate({ dryRun: false });   // convert
+```
+
+Until then such a tile only cuts away along sight.
 
 ### Which tokens fade tiles
 
@@ -372,6 +383,21 @@ controlled, every token they own that is not hidden does. So a token left inside
 fades the roof while you control another standing on it, and a roof doesn't open over every token in
 view, as Foundry's own default for players would. Holding the highlight key, and the GM's tokens,
 behave as in Foundry.
+
+### Tokens beside low tiles
+
+A token standing beside or partly over a **Solid** tile is drawn on top of it when the tile is low
+enough for the token: no more than **Tokens over low tiles** (75% by default) of the token's height
+above its feet. A 6 ft creature next to a 4 ft crate is drawn over the crate, its head showing above
+it; next to a 5 ft wall it is still drawn under the wall. Foundry would draw both over the creature,
+since it goes by elevation alone.
+
+- Only the drawing changes. The token's elevation, its sight, and the tile's walls are as before, and
+  a roof over the token still fades as usual.
+- A token on top of a crate (see [Stepping onto tiles](#stepping-onto-tiles)) is already drawn over it.
+- The token's height is its Token Height, the same one it sees from.
+- Only tiles on the token's own level count, on the level being viewed.
+- Set the setting to 0 to leave drawing order to Foundry.
 
 ### Moving from Better Roofs
 
@@ -395,14 +421,16 @@ Better Roofs' settings are not carried over; re-enter them on each tile:
 - **Editing a solid tile refreshes vision and lighting** once it is dropped, the same as moving a
   wall: a brief hitch on a heavily lit scene. Nothing happens while dragging.
 - **Walls follow the art's outline, simplified.** A small notch in the art may be smoothed over.
+- **Tokens over low tiles goes by the tile's bounding box.** A token near a tile with an irregular
+  outline can be drawn over it without touching its art; nothing looks different, but it is also drawn
+  over anything lower than that tile's top in the same spot, such as another token flying below it.
 - **Occlusion links need libWrapper.** Without it links do nothing, with a line in the console
   saying so; the other options still work.
 
 ## Cover
 
 Cover is worked out between two tokens: you can have cover against one creature and not another.
-In this version it is something to ask for (the API and its overlay below); the attack dialog and the
-token icons come next.
+It fills in the [attack dialog](#in-the-attack-dialog) and the [icons on tokens](#icons-on-tokens).
 
 ### How it is worked out
 
@@ -435,7 +463,7 @@ token icons come next.
   Not counted: Tiny or smaller creatures, creatures more than one size smaller than the target, and
   (setting) prone or dead creatures unless they are larger than the target. A **mount** gives no
   cover to its rider, nor to anything its rider attacks (with a riding module that tells this one
-  who rides what; astora's Mounting does).
+  who rides what, through the [Cover API](#cover-api)).
 - **Adjacent melee:** every corner of the attacker's square counts, so its worst corner decides (the
   rules let any line give cover in melee). Each side picks its most favorable square.
 
@@ -464,6 +492,7 @@ A **Concealed** condition, normal (20% miss chance) or total (50%).
   attacker who perceives them anyway: see invisibility, blindsight, tremorsense (see below).
 - **A buff** that grants Concealed is normal unless the buff has the boolean flag `totalConcealment`
   (Advanced tab → Boolean Flags).
+- **Its rules page** is in this module's **Cover and Sight Rules** compendium.
 
 ### Concealment from the scene
 
@@ -623,6 +652,7 @@ edited. An actor whose height can't be worked out keeps whatever its tokens had.
 | **Minimum height to see** | 0 | Ground behind a low wall shows once a token can see this high (ft) above it. 0 means the ground itself must be in sight. |
 | **Floor height** | On | Off stops tokens following floors. Regions keep their behavior and pick it up again when it is turned back on. |
 | **Step onto low tiles** | On | Tokens step up onto Solid tiles within their Vault Height, and back down. Needs *Floor height* on. |
+| **Tokens over low tiles (% of height)** | 75 | A token is drawn above a Solid tile it overlaps when the tile's top is no more than this share of the token's height above its feet. 0: off. |
 | **Tile hover fade** | On | Off stops overhead tiles fading when the pointer rests on them. |
 | **Automatic partial cover** | On | Cover hiding 20% up to half of the target gives +2 AC. Off: +4. |
 | **Automatic improved cover** | On | Cover hiding 90% or more of the target, with line of effect left (an arrow slit), gives +8 AC. Off: +4. |
@@ -640,28 +670,6 @@ edited. An actor whose height can't be worked out keeps whatever its tokens had.
 | **Default Token Height** | 6 | The eye height of a token with no Token Height of its own while automatic height is off. |
 | **Token Height Multiplier** | 0.89 | Automatic height per square of token size, as a fraction of the grid distance. |
 | **Wall Height Labels** | On | Labels walls that have a height on the Walls layer. |
-
-## Moving from Astora Homebrew Mod
-
-These features used to be part of Astora Homebrew Mod. On a world that used them there:
-
-- **Settings** are copied over automatically the first time a GM loads the world with this module
-  on (the per-client setting on each client's first load).
-- **Tiles, tokens, actors, concealed effects, and Floor Height regions** keep working as they are: this module reads
-  what astora-mod stored. To copy that data over for good, a GM runs this in the console, first as a
-  dry run that only reports what it would change:
-
-  ```js
-  await game.modules.get("pf1-cover-and-sight").api.migrate();                    // report only
-  await game.modules.get("pf1-cover-and-sight").api.migrate({ dryRun: false });   // copy
-  ```
-
-  Floor Height behaviors made by astora-mod show as **Floor Height (legacy)** until migrated; the
-  migration replaces each with this module's Floor Height, keeping its name and its Affects Sight setting.
-
-  The same migration turns a tile's *Fade When Under* (from Foundry v13) into Foundry's **Fade** and
-  **Vision** occlusion modes together, and removes the old setting. Until it runs, such a tile only
-  cuts away along sight.
 
 ## API
 
@@ -750,6 +758,9 @@ api.tileOptions.explain();
 // Every solid tile's walls: tile id, wall count, bottom and top; and how often they were rebuilt.
 api.tileOptions.solidWalls();
 api.tileOptions.solidWallStats();
+
+// Tokens drawn above their feet over a low Solid tile: feet, height, drawn elevation, and the tile.
+api.tileOptions.drawOrder();
 ```
 
 ### Cover API
@@ -875,3 +886,8 @@ api.isRoof(tileDocument);               // Restricts Light, fully opaque, not hi
 ```
 
 Floor changes are announced on the `pf1-cover-and-sight.floorHeightChanged` hook.
+
+## Credits
+
+The Concealed condition's icon is *Dodging* by Lorc, from [game-icons.net](https://game-icons.net),
+licensed [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

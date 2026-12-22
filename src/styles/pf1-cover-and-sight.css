@@ -1,4 +1,4 @@
-/* The miss chance button, styled like astora's action buttons (DESIGN.md § 10.13). */
+/* The miss chance button (DESIGN.md § 10.13). */
 .chat-message button.pf1cs-miss-chance {
   display: block;
   width: 100%;

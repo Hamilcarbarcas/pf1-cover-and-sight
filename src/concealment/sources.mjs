@@ -36,7 +36,7 @@ const lightingApi = () => {
 
 /**
  * § 10.18: only what concealment reads. No distance or wall-collision test, and the light level only
- * when no light-independent mode sees the target (older pf1-lighting ignores this and answers in full).
+ * when no light-independent mode sees the target.
  */
 const PERCEIVE_OPTIONS = Object.freeze({
   lean: true,

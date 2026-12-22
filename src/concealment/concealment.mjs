@@ -1,8 +1,7 @@
 // Concealment: the Concealed condition (normal or total), pairwise providers, and the miss chance
-// on attack cards. Moved from astora-mod's conditions (DESIGN.md § 10.2); behavior unchanged except
-// the Blind-Fight lookup (boolean flag first, § 9.2 Q15).
+// on attack cards (DESIGN.md § 10.2). Blind-Fight is a boolean flag first, then the feat name (§ 9.2 Q15).
 
-import { MODULE_ID, LEGACY_ID } from "../const.mjs";
+import { MODULE_ID } from "../const.mjs";
 
 const CONDITION_ID = "concealed";
 const VARIANT_FLAG = "concealedVariant";
@@ -19,13 +18,14 @@ const normalize = (value) => (value === "normal" || value === "total" ? value : 
 /*  The condition                               */
 /* -------------------------------------------- */
 
-const DESCRIPTION = "<p>Attacks against this creature have a miss chance: 20% (normal) or 50% (total).</p>";
+const TEXTURE = `modules/${MODULE_ID}/icons/concealed.svg`;
+const JOURNAL = `Compendium.${MODULE_ID}.rules.JournalEntry.Pf1csRulesJrnl01.JournalEntryPage.Pf1csConcealed01`;
 
 function conditionEntry() {
   return {
-    name: "Concealed",
-    texture: "icons/svg/eye.svg",
-    journal: null,
+    name: "PF1CS.Concealed.Name",
+    texture: TEXTURE,
+    journal: JOURNAL,
     mechanics: { changes: [], flags: [] },
     showInAction: true,
     showInDefense: true,
@@ -55,7 +55,7 @@ Hooks.on("pf1.register.Conditions", (registry) => {
 // Little Helper's condition tooltips read descriptions from here.
 Hooks.on("little-helper.i18n", (t) => {
   t.conditions ??= {};
-  t.conditions[CONDITION_ID] = DESCRIPTION;
+  t.conditions[CONDITION_ID] = loc("PF1CS.Concealed.Description", null, "<p>Attacks against this creature have a miss chance: 20% (normal) or 50% (total).</p>");
 });
 
 /* -------------------------------------------- */
@@ -63,7 +63,7 @@ Hooks.on("little-helper.i18n", (t) => {
 /* -------------------------------------------- */
 
 function effectVariant(effect) {
-  const own = normalize(effect.flags?.[MODULE_ID]?.[VARIANT_FLAG] ?? effect.flags?.[LEGACY_ID]?.[VARIANT_FLAG]);
+  const own = normalize(effect.flags?.[MODULE_ID]?.[VARIANT_FLAG]);
   if (own) return own;
   // A buff's condition effect lives on the buff item.
   const item = effect.parent;
@@ -92,12 +92,12 @@ export function concealmentOf(actor, { ignoreInvisible = false } = {}) {
 
 async function promptVariant(actor) {
   const choice = await foundry.applications.api.DialogV2.wait({
-    window: { title: `Concealed – ${actor.name}`, icon: "fa-solid fa-eye-low-vision" },
-    content: "<p>Normal concealment is a 20% miss chance; total is 50%.</p>",
+    window: { title: game.i18n.format("PF1CS.Concealed.Prompt.Title", { name: actor.name }), icon: "fa-solid fa-eye-low-vision" },
+    content: game.i18n.localize("PF1CS.Concealed.Prompt.Content"),
     buttons: [
-      { action: "normal", label: "Normal (20%)", default: true },
-      { action: "total", label: "Total (50%)" },
-      { action: "cancel", label: "Cancel" },
+      { action: "normal", label: "PF1CS.Concealed.Prompt.Normal", default: true },
+      { action: "total", label: "PF1CS.Concealed.Prompt.Total" },
+      { action: "cancel", label: "PF1CS.Dialog.Cancel" },
     ],
     rejectClose: false,
   });
@@ -107,7 +107,9 @@ async function promptVariant(actor) {
 function withVariant(data, variant) {
   const next = foundry.utils.deepClone(data);
   foundry.utils.setProperty(next, `flags.${MODULE_ID}.${VARIANT_FLAG}`, variant);
-  next.name = variant === "total" ? "Concealed (Total)" : "Concealed";
+  next.name = variant === "total"
+    ? loc("PF1CS.Concealed.NameTotal", null, "Concealed (Total)")
+    : loc("PF1CS.Concealed.Name", null, "Concealed");
   return next;
 }
 
@@ -117,8 +119,7 @@ async function setConditionWrapper(wrapped, conditionId, enabled, context) {
     return wrapped(conditionId, enabled, context);
   }
   const data = foundry.utils.getType(enabled) === "Object" ? enabled : {};
-  let variant = normalize(foundry.utils.getProperty(data, `flags.${MODULE_ID}.${VARIANT_FLAG}`)
-    ?? foundry.utils.getProperty(data, `flags.${LEGACY_ID}.${VARIANT_FLAG}`));
+  let variant = normalize(foundry.utils.getProperty(data, `flags.${MODULE_ID}.${VARIANT_FLAG}`));
   if (!variant) {
     try {
       variant = await promptVariant(this);

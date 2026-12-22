@@ -3,9 +3,10 @@
 //
 // Occlusion links (linked tiles fade together), a world switch for core's
 // hover fade, solid tiles (walls that belong to a tile, in solid-walls.mjs),
-// and player occluders (a player's controlled tokens alone fade tiles while
-// any are controlled, else their owned ones). The rest of Better Roofs (its fog
-// reveal) becomes sight-over-walls' tile reveal. "Fade When Under" (a Vision
+// tokens drawn over low solid tiles (draw-order.mjs), and player occluders (a
+// player's controlled tokens alone fade tiles while any are controlled, else
+// their owned ones). The rest of Better Roofs (its fog reveal) becomes
+// sight-over-walls' tile reveal. "Fade When Under" (a Vision
 // tile that fades whole while a token is under it) is core's own on v14: the
 // Fade and Vision occlusion modes together (migrate.mjs converts the flag).
 //
@@ -13,6 +14,7 @@
 // ===========================================================================
 
 import { registerSolidWalls, isSolid, FLAG_SOLID, listSolidWalls, solidWallStats } from "./solid-walls.mjs";
+import { registerDrawOrder, explainDrawOrder } from "./draw-order.mjs";
 import { FLAG_REVEAL, REVEAL_MODES, revealModeOf } from "../sight-over-walls/reveals.mjs";
 
 import { MODULE_ID, flagOf as storedFlag } from "../const.mjs";
@@ -133,7 +135,7 @@ function refreshAllTiles() {
 /*  Tile sheet                                  */
 /* -------------------------------------------- */
 
-const FIELDS_CLASS = "astora-tile-options";
+const FIELDS_CLASS = "pf1cs-tile-options";
 
 function onRenderTileConfig(app, root) {
   if (standDown || root.querySelector(`.${FIELDS_CLASS}`)) return;
@@ -152,32 +154,32 @@ function onRenderTileConfig(app, root) {
   wrapper.className = FIELDS_CLASS;
   wrapper.innerHTML = `
     <div class="form-group">
-      <label>Solid</label>
+      <label>${game.i18n.localize("PF1CS.Tile.Solid.Label")}</label>
       <div class="form-fields">
         <input type="checkbox" name="flags.${MODULE_ID}.${FLAG_SOLID}" ${solid ? "checked" : ""}>
       </div>
-      <p class="hint">Walls around its art, up to its elevation; they move with it. Tokens step onto it if it's within their Vault Height. Uncheck for roofs.</p>
+      <p class="hint">${game.i18n.localize("PF1CS.Tile.Solid.Hint")}</p>
     </div>
     <div class="form-group">
-      <label>Reveal</label>
+      <label>${game.i18n.localize("PF1CS.Tile.Reveal.Label")}</label>
       <div class="form-fields">
         <select name="flags.${MODULE_ID}.${FLAG_REVEAL}">
-          ${option(REVEAL_MODES.WHOLE, "Whole tile")}
-          ${option(REVEAL_MODES.SEEN, "Seen part")}
-          ${option(REVEAL_MODES.OFF, "Off")}
+          ${option(REVEAL_MODES.WHOLE, game.i18n.localize("PF1CS.Tile.Reveal.Whole"))}
+          ${option(REVEAL_MODES.SEEN, game.i18n.localize("PF1CS.Tile.Reveal.Seen"))}
+          ${option(REVEAL_MODES.OFF, game.i18n.localize("PF1CS.Tile.Reveal.Off"))}
         </select>
       </div>
-      <p class="hint">Shown over walls to tokens below it: all once any is seen, or only what clears the walls.</p>
+      <p class="hint">${game.i18n.localize("PF1CS.Tile.Reveal.Hint")}</p>
     </div>
     <div class="form-group">
-      <label>Occlusion Link</label>
+      <label>${game.i18n.localize("PF1CS.Tile.OcclusionLink.Label")}</label>
       <div class="form-fields">
         <input type="text" name="flags.${MODULE_ID}.${FLAG_LINK_ID}" value="${esc(linkId)}">
       </div>
-      <p class="hint">Tiles sharing a link fade when a source tile with it fades.</p>
+      <p class="hint">${game.i18n.localize("PF1CS.Tile.OcclusionLink.Hint")}</p>
     </div>
     <div class="form-group">
-      <label>Link Source</label>
+      <label>${game.i18n.localize("PF1CS.Tile.LinkSource.Label")}</label>
       <div class="form-fields">
         <input type="checkbox" name="flags.${MODULE_ID}.${FLAG_LINK_SOURCE}" ${linkSource ? "checked" : ""}>
       </div>
@@ -212,8 +214,8 @@ function explain() {
 
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, SETTING_HOVER_FADE, {
-    name: "Tile hover fade",
-    hint: "Overhead tiles fade while the pointer rests on them. Off keeps them solid.",
+    name: "PF1CS.Settings.TileHoverFade.Name",
+    hint: "PF1CS.Settings.TileHoverFade.Hint",
     scope: "world",
     config: true,
     type: Boolean,
@@ -240,6 +242,7 @@ Hooks.once("init", () => {
   }
 
   registerSolidWalls();
+  registerDrawOrder();
   Hooks.on("refreshTile", onRefreshTile);
   Hooks.on("updateTile", onUpdateTile);
   Hooks.on("renderTileConfig", onRenderTileConfig);
@@ -254,7 +257,7 @@ Hooks.once("init", () => {
 
 Hooks.once("ready", () => {
   if (standDown && game.user.isGM) {
-    ui.notifications.warn("Tile options (PF1 Cover and Sight) are off while Better Roofs is active. Disable Better Roofs to use them.");
+    ui.notifications.warn("PF1CS.Tile.BetterRoofs", { localize: true });
   }
 });
 
@@ -266,4 +269,6 @@ export const tileOptionsApi = {
   solidWalls: () => listSolidWalls(),
   /** Solid-wall rebuilds, perception updates they caused, the last batch, tiles and edges held. */
   solidWallStats: () => solidWallStats(),
+  /** Tokens drawn above their feet over low Solid tiles: feet, height, draw elevation, lifting tile. */
+  drawOrder: () => explainDrawOrder(),
 };

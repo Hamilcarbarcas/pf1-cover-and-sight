@@ -10,13 +10,10 @@
 // See DESIGN-floor-height.md. Section markers below point into it.
 // ===========================================================================
 
-import { MODULE_ID, LEGACY_ID } from "../const.mjs";
+import { MODULE_ID } from "../const.mjs";
 import { stepTopOf } from "../heights/heights.mjs";
 
 const BEHAVIOR_TYPE = `${MODULE_ID}.floorHeight`;
-/** Behaviors made before the move; indexed alike until migrated (DESIGN.md § 10.1). */
-export const LEGACY_BEHAVIOR_TYPE = `${LEGACY_ID}.floorHeight`;
-const FLOOR_TYPES = new Set([BEHAVIOR_TYPE, LEGACY_BEHAVIOR_TYPE]);
 const SETTING_ENABLED = "floorHeight";
 const SETTING_TILES = "stepOntoTiles";
 /** Fired with the new generation whenever floors may have changed. */
@@ -106,7 +103,7 @@ function floorsOf(scene, level) {
   floors.base = on?.elevation.base ?? BASE_FLOOR;
   for (const region of scene.regions) {
     if (on && !region.includedInLevel(on)) continue;
-    const behaviors = region.behaviors.filter((b) => FLOOR_TYPES.has(b.type) && !b.disabled);
+    const behaviors = region.behaviors.filter((b) => (b.type === BEHAVIOR_TYPE) && !b.disabled);
     if (!behaviors.length) continue;
     // § 2: the region's own top is the floor.
     const top = region.elevation.top;
@@ -271,97 +268,109 @@ function followFloors(doc, waypoints, groundOf) {
     shape: s.shape, level: s.level, action: doc.movementAction };
   const out = [];
   let edited = false;
-
   for (const raw of waypoints) {
-    // Resolved the way core cleans waypoints: anything unset carries over from the previous one.
-    const next = {
-      x: raw.x ?? prev.x, y: raw.y ?? prev.y, elevation: raw.elevation ?? prev.elevation,
-      width: raw.width ?? prev.width, height: raw.height ?? prev.height, depth: raw.depth ?? prev.depth,
-      shape: raw.shape ?? prev.shape, level: raw.level ?? prev.level, action: raw.action ?? prev.action
-    };
-
-    // A step onto another level is the user's (or core's level change), like an elevation change.
-    if (next.level !== prev.level) {
-      out.push(raw);
-      prev = next;
-      continue;
-    }
-    const ground = groundOf(next.level);
-    const { floors } = ground;
-
-    // `displace` is core's own repositioning, and these hops. A relocation that lands inside a floor
-    // region, below its top, is put on the top: core's Teleport Token clamps the arriving elevation
-    // into the destination region, so 0 into a 12 to 15 stair arrives at 12 (§ 2.3). The hops are
-    // zero-length and already on their floor. Regions only: a rider is carried by `displace`, and goes
-    // where its mount does.
-    if (next.action === "displace") {
-      if ((next.x !== prev.x) || (next.y !== prev.y)) {
-        const floor = floorIn(floors, doc.getCenterPoint(next), next.elevation);
-        if (floor > next.elevation) {
-          next.elevation = floor;
-          out.push({ ...raw, elevation: floor });
-          edited = true;
-          prev = next;
-          continue;
-        }
-      }
-      out.push(raw);
-      prev = next;
-      continue;
-    }
-
-    // An elevation change is the user's, unless it is only core's snap of the current elevation to
-    // the grid (keyboard moves start from the snapped position, so 2.5 arrives as 5). § 9.
-    const snapOnly = raw.snapped && (next.elevation === snapElevation(prev.elevation, grid));
-    if ((next.elevation !== prev.elevation) && !snapOnly) {
-      out.push(raw);
-      prev = next;
-      continue;
-    }
-
-    const a = doc.getCenterPoint(prev);
-    const b = doc.getCenterPoint(next);
-    const teleport = !!CONFIG.Token.movement.actions[next.action]?.teleport;
-    const runs = teleport
-      ? [{ t: 0, ...standAt(ground, a, prev.elevation) }, { t: 1, ...standAt(ground, b, prev.elevation) }]
-      : profile(a, b, ground, prev.elevation);
-
-    // Only a token standing on the floor it is leaving follows the floor; a flyer keeps its height,
-    // and keeps core's snap with it.
-    if (!isStanding(ground, runs[0], a, prev.elevation)) {
-      out.push(raw);
-      prev = next;
-      continue;
-    }
-
-    let elevation = prev.elevation;
-    if (!teleport) {
-      // Under a low tile already: up onto it first.
-      if (runs[0].floor !== elevation) {
-        elevation = runs[0].floor;
-        out.push({ x: prev.x, y: prev.y, elevation, action: "displace" });
-        edited = true;
-      }
-      for (const run of runs.slice(1)) {
-        const at = lerp(prev, next, run.t);
-        const x = Math.round(at.x);
-        const y = Math.round(at.y);
-        out.push({ x, y, elevation, width: next.width, height: next.height, depth: next.depth,
-          shape: next.shape, level: next.level, action: next.action });
-        out.push({ x, y, elevation: run.floor, action: "displace" });
-        elevation = run.floor;
-        edited = true;
-      }
-    }
-
-    const floor = runs.at(-1).floor;
-    if (floor !== next.elevation) edited = true;
-    next.elevation = floor;
-    // The action is set explicitly, or an unset one would inherit the hop's `displace`.
-    out.push({ ...raw, elevation: floor, action: next.action });
+    const next = resolvedWaypoint(raw, prev);
+    if (followStep(doc, { raw, prev, next, grid, groundOf }, out)) edited = true;
     prev = next;
   }
   return edited ? out : null;
+}
+
+/** A waypoint resolved the way core cleans waypoints: anything unset carries over from the previous one. */
+function resolvedWaypoint(raw, prev) {
+  return {
+    x: raw.x ?? prev.x, y: raw.y ?? prev.y, elevation: raw.elevation ?? prev.elevation,
+    width: raw.width ?? prev.width, height: raw.height ?? prev.height, depth: raw.depth ?? prev.depth,
+    shape: raw.shape ?? prev.shape, level: raw.level ?? prev.level, action: raw.action ?? prev.action
+  };
+}
+
+/** One waypoint of followFloors onto `out`, with any hops before it. Sets `next.elevation`; true if edited. */
+function followStep(doc, { raw, prev, next, grid, groundOf }, out) {
+  // A step onto another level is the user's (or core's level change), like an elevation change.
+  if (next.level !== prev.level) {
+    out.push(raw);
+    return false;
+  }
+  const ground = groundOf(next.level);
+  if (next.action === "displace") return displaceStep(doc, { raw, prev, next, floors: ground.floors }, out);
+
+  // An elevation change is the user's, unless it is only core's snap of the current elevation to
+  // the grid (keyboard moves start from the snapped position, so 2.5 arrives as 5). § 9.
+  const snapOnly = raw.snapped && (next.elevation === snapElevation(prev.elevation, grid));
+  if ((next.elevation !== prev.elevation) && !snapOnly) {
+    out.push(raw);
+    return false;
+  }
+  return walkStep(doc, { raw, prev, next, ground }, out);
+}
+
+/**
+ * `displace` is core's own repositioning, and these hops. A relocation that lands inside a floor
+ * region, below its top, is put on the top: core's Teleport Token clamps the arriving elevation into
+ * the destination region, so 0 into a 12 to 15 stair arrives at 12 (§ 2.3). The hops are zero-length
+ * and already on their floor. Regions only: a rider is carried by `displace`, and goes where its mount
+ * does.
+ */
+function displaceStep(doc, { raw, prev, next, floors }, out) {
+  if ((next.x !== prev.x) || (next.y !== prev.y)) {
+    const floor = floorIn(floors, doc.getCenterPoint(next), next.elevation);
+    if (floor > next.elevation) {
+      next.elevation = floor;
+      out.push({ ...raw, elevation: floor });
+      return true;
+    }
+  }
+  out.push(raw);
+  return false;
+}
+
+/** A walk (or a teleporting action) from `prev` to `next`, on whatever floors it crosses. */
+function walkStep(doc, { raw, prev, next, ground }, out) {
+  const a = doc.getCenterPoint(prev);
+  const b = doc.getCenterPoint(next);
+  const teleport = !!CONFIG.Token.movement.actions[next.action]?.teleport;
+  const runs = teleport
+    ? [{ t: 0, ...standAt(ground, a, prev.elevation) }, { t: 1, ...standAt(ground, b, prev.elevation) }]
+    : profile(a, b, ground, prev.elevation);
+
+  // Only a token standing on the floor it is leaving follows the floor; a flyer keeps its height,
+  // and keeps core's snap with it.
+  if (!isStanding(ground, runs[0], a, prev.elevation)) {
+    out.push(raw);
+    return false;
+  }
+
+  const edited = !teleport && pushHops({ prev, next, runs }, out);
+  const floor = runs.at(-1).floor;
+  const changed = floor !== next.elevation;
+  next.elevation = floor;
+  // The action is set explicitly, or an unset one would inherit the hop's `displace`.
+  out.push({ ...raw, elevation: floor, action: next.action });
+  return edited || changed;
+}
+
+/** A hop at each floor change along a walk: up onto a low tile first, then one per later run. True if any. */
+function pushHops({ prev, next, runs }, out) {
+  let edited = false;
+  let elevation = prev.elevation;
+  // Under a low tile already: up onto it first.
+  if (runs[0].floor !== elevation) {
+    elevation = runs[0].floor;
+    out.push({ x: prev.x, y: prev.y, elevation, action: "displace" });
+    edited = true;
+  }
+  for (const run of runs.slice(1)) {
+    const at = lerp(prev, next, run.t);
+    const x = Math.round(at.x);
+    const y = Math.round(at.y);
+    out.push({ x, y, elevation, width: next.width, height: next.height, depth: next.depth,
+      shape: next.shape, level: next.level, action: next.action });
+    out.push({ x, y, elevation: run.floor, action: "displace" });
+    elevation = run.floor;
+    edited = true;
+  }
+  return edited;
 }
 
 /* -------------------------------------------- */
@@ -405,8 +414,8 @@ function resolveWaypoints(doc, waypoints, groundOf) {
 
 /**
  * Where core's wall check will stop this path. Hops placed on the requested path can end up on the
- * wrong side of where the token actually stops (found in play 2026-10-05: stepping toward a wall off
- * a raised floor dropped the token, then the wall pushed it back onto the floor at ground height).
+ * wrong side of where the token actually stops: stepping toward a wall off a raised floor would drop
+ * the token, then the wall push it back onto the floor at ground height.
  * @returns {object[]|null} The constrained path without its origin, or null if not constrained
  */
 function constrained(doc, waypoints, constrainOptions) {
@@ -487,8 +496,8 @@ function preUpdate(wrapped, changed, options, user) {
 
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, SETTING_ENABLED, {
-    name: "Floor height",
-    hint: "Tokens step up onto Floor Height regions and back down off them.",
+    name: "PF1CS.Settings.FloorHeight.Name",
+    hint: "PF1CS.Settings.FloorHeight.Hint",
     scope: "world",
     config: true,
     type: Boolean,
@@ -500,8 +509,8 @@ Hooks.once("init", () => {
   });
 
   game.settings.register(MODULE_ID, SETTING_TILES, {
-    name: "Step onto low tiles",
-    hint: "Tokens step up onto Solid tiles no higher than their Vault Height above them, and back down. Needs Floor height on.",
+    name: "PF1CS.Settings.StepOntoTiles.Name",
+    hint: "PF1CS.Settings.StepOntoTiles.Hint",
     scope: "world",
     config: true,
     type: Boolean,

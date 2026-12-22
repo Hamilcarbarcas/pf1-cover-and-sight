@@ -1,32 +1,14 @@
-// Token Height Automation
+// Token Height Automation: sets Token Height (vision, `flags.wall-height.tokenHeight`) and Vault Height
+// (movement) on actor prototype tokens and their linked scene tokens, from a height H:
+//   1. actor.system.details.height, parsed from x'y", scaled ×2 per size step above size.base
+//      (÷2 per step below);
+//   2. else mediumHeight × 2^(sizeIdx − 4), halved for long creatures.
+// Prone divides H by 3 first. Token Height = H × 0.95, Vault Height = H ÷ 3.
 //
-// Automatically sets wall-height's tokenHeight (vision) and this module's vaultHeight
-// (movement) flags on actor prototype tokens and their linked scene tokens.
-//
-// Height resolution (in priority order):
-//   1. actor.system.details.height – parsed from x'y" format, then scaled by any
-//      active size modification relative to size.base.
-//   2. Default from size – mediumHeight * 2^(sizeIdx - 4), halved for long creatures.
-//
-// Scaling example: medium base, currently large (buff), listed height 5' → 10'
-//   (size went up 1 step → ×2).
-//
-// Derived values (from resolved height H):
-//   visionHeight = H × 0.95   (wall-height tokenHeight flag)
-//   vaultHeight  = H ÷ 3      (vaultHeight flag)
-//   When the actor has the prone condition, H is divided by 3 first, halving both values.
-//
-// Idempotency: the four inputs used for the last calculation (height string, size.value,
-// stature, prone) are stored as flags on the actor. Every trigger compares current actor
-// values against those stored inputs and skips if nothing changed. This makes it safe to
-// fire from multiple hooks without timing concerns or redundant DB writes.
-//
-// Public API additions to game.modules.get("pf1-cover-and-sight").api.heights:
-//   computeActorHeight(actor)           → height in feet (or null)
-//   applyHeightsToActor(actor, {force}) → updates if inputs changed (force bypasses check)
-//   applyHeightsToAllActors()           → force-applies to every actor in game.actors
+// The inputs of the last calculation (height string, size.value, stature, prone) are stored on the
+// actor, and every trigger skips when they are unchanged, so it can fire from several hooks at once.
 
-import { MODULE_ID, LEGACY_ID } from "../const.mjs";
+import { MODULE_ID } from "../const.mjs";
 import { WALL_HEIGHT_ID } from "./heights.mjs";
 
 // Indices 0–8 matching PF1 size.value; SIZE_ORDER[size.value] gives the string key.
@@ -91,8 +73,7 @@ function getCurrentInputs(actor) {
 
 function inputsChanged(actor) {
   const cur = getCurrentInputs(actor);
-  // Inputs stored before the move count too, so the move alone triggers no rewrite (DESIGN.md § 10.1).
-  const f   = actor.flags?.[MODULE_ID] ?? actor.flags?.[LEGACY_ID];
+  const f   = actor.flags?.[MODULE_ID];
   return cur.height  !== (f?.heightCalcHeight  ?? null)
       || cur.size    !== (f?.heightCalcSize    ?? null)
       || cur.stature !== (f?.heightCalcStature ?? null)
@@ -175,8 +156,8 @@ export async function applyHeightsToAllActors() {
 
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "tokenHeightAutomation", {
-    name: "Automatic Token Heights",
-    hint: "Automatically set each token's Token Height (where it sees from) and Vault Height from actor data (height string, size, stature).",
+    name: "PF1CS.Settings.TokenHeightAutomation.Name",
+    hint: "PF1CS.Settings.TokenHeightAutomation.Hint",
     scope: "world",
     config: true,
     type: Boolean,
@@ -184,8 +165,8 @@ Hooks.once("init", () => {
   });
 
   game.settings.register(MODULE_ID, "defaultMediumHeight", {
-    name: "Default Medium Creature Height (ft)",
-    hint: "Height in feet for a medium-sized tall creature with no listed height. Other sizes scale by ×2 per step up, ÷2 per step down. Long creatures use half the tall height.",
+    name: "PF1CS.Settings.DefaultMediumHeight.Name",
+    hint: "PF1CS.Settings.DefaultMediumHeight.Hint",
     scope: "world",
     config: true,
     type: Number,
@@ -212,7 +193,7 @@ Hooks.on("updateActor", (actor, changes) => {
 
 // Prone condition: stored as an ActiveEffect with statuses.has("prone").
 // PF1 blocks system.conditions from ever appearing in updateActor changes,
-// so we must watch for the underlying AE being created or deleted.
+// so the underlying AE being created or deleted is watched instead.
 function onProneEffectChange(effect) {
   if (!isEnabled()) return;
   if (!effect.statuses?.has("prone")) return;
@@ -225,7 +206,7 @@ Hooks.on("deleteActiveEffect", onProneEffectChange);
 
 // Item-driven size changes (buffs, feats, gear with a size Change): PF1 derives size.value in
 // prepareData() without persisting it, so updateActor never fires with size data for them.
-// Item hooks fire after the actor re-prepares, so size.value is current by the time we read it.
+// Item hooks fire after the actor re-prepares, so size.value is current when read here.
 // The inputsChanged check makes this idempotent – no harm if it fires spuriously.
 function onSizeItem(item) {
   if (!isEnabled()) return;

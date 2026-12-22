@@ -1,7 +1,7 @@
 // ===========================================================================
 // Tile reveals – raised tiles shown over the walls that hide them (§ 13.4).
 //
-// A tile above an observer's eye, behind a wall wall-height's flat sweep stops
+// A tile above an observer's eye, behind a wall the height engine's flat sweep stops
 // at, is fogged even where the observer could see it over that wall. Each tile
 // has a mode: Whole tile (the default; once any of its art is seen, all of it
 // shows, as Better Roofs did), Seen part (only what clears the walls in the
@@ -528,11 +528,21 @@ function seenPart(visionSource, eye, f, shape, helpers, candidates) {
 export function revealsFor(visionSource, helpers) {
   const t0 = performance.now();
   const eye = eyeOf(visionSource.object);
-  const los = visionSource.los;
-  if (!Number.isFinite(eye) || !los?.points?.length) return null;
-  const origin = visionSource.origin;
+  if (!Number.isFinite(eye) || !visionSource.los?.points?.length) return null;
+  const counts = { whole: 0, whole3d: 0, seen: 0, skipped: 0, clipped: 0, ops: 0 };
+  const rings = [];
+  for (const [elevation, piece] of revealedPieces(visionSource, eye, helpers, counts)) {
+    rings.push(...revealRings(visionSource, elevation, piece, counts));
+  }
+  stats.builds++;
+  stats.lastBuild = { observer: visionSource.object?.name, ...counts, rings: rings.length,
+    ms: +(performance.now() - t0).toFixed(2) };
+  return rings;
+}
 
-  // Elevation -> what is revealed at that height: whole shapes, and clipped paths.
+/** Elevation -> what one observer sees of the tiles at that height: whole shapes, and clipped paths. */
+function revealedPieces(visionSource, eye, helpers, counts) {
+  const { los, origin } = visionSource;
   const pieces = new Map();
   const pieceAt = (elevation) => {
     if (!pieces.has(elevation)) pieces.set(elevation, { shapes: [], paths: [] });
@@ -541,25 +551,19 @@ export function revealsFor(visionSource, helpers) {
   // Gathered on first need, then shared by every tile.
   let edges;
   const candidates = () => (edges ??= candidateEdges(visionSource, eye, helpers));
-  let whole = 0;
-  let whole3d = 0;
-  let seen = 0;
-  let skipped = 0;
-  let ops = 0;
-  let clipped = 0;
   for (const surface of surfaces()) {
     if ((surface.kind !== "tile") || !(surface.elevation > eye)) continue;
     const tile = surface.source;
     const mode = revealModeOf(tile.document);
     if (mode === REVEAL_MODES.OFF) continue;
     if (tileOpened(tile)) {
-      skipped++;
+      counts.skipped++;
       continue;
     }
     const shape = revealShape(tile);
     if (!shape.polygons.length) continue;
     if (!limitsReach(visionSource, shape, surface.elevation)) {
-      skipped++;
+      counts.skipped++;
       continue;
     }
 
@@ -568,56 +572,53 @@ export function revealsFor(visionSource, helpers) {
     if (mode === REVEAL_MODES.WHOLE) {
       if (artSeen(los, origin, shape)) {
         pieceAt(surface.elevation).shapes.push(shape);
-        whole++;
+        counts.whole++;
         continue;
       }
       const hiders = hidersFor(visionSource, eye, surface.elevation, shape.bounds, helpers, candidates());
       if (!hiders || !clearsWalls(shape, hiders)) continue;
       pieceAt(surface.elevation).shapes.push(shape);
-      whole3d++;
+      counts.whole3d++;
       continue;
     }
 
     // Seen part: the shape minus everything that hides its plane from this eye.
     const part = seenPart(visionSource, eye, surface.elevation, shape, helpers, candidates());
-    ops += part?.ops ?? 0;
+    counts.ops += part?.ops ?? 0;
     if (part?.paths.length) {
       pieceAt(surface.elevation).paths.push(...part.paths);
-      seen++;
+      counts.seen++;
     }
   }
+  return pieces;
+}
 
-  const rings = [];
-  for (const [elevation, piece] of pieces) {
-    // § 13.4.4: the same rings for the same tiles, so everything downstream can tell nothing changed.
-    const wholeOnly = !piece.paths.length;
-    const known = wholeOnly ? wholeUnions.get(elevation) : null;
-    let made;
-    if (known && (known.shapes.length === piece.shapes.length) && known.shapes.every((s, i) => s === piece.shapes[i])) {
-      made = known.rings;
-    } else {
-      const c = new ClipperLib.Clipper();
-      c.AddPaths([...piece.paths, ...piece.shapes.flatMap((shape) => shape.polygons.map(toPath))], ClipperLib.PolyType.ptSubject, true);
-      const out = new ClipperLib.Paths();
-      c.Execute(ClipperLib.ClipType.ctUnion, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
-      ops++;
-      made = toPolygons(out);
-      for (const ring of made) ring.elevation = elevation;
-      if (wholeOnly) wholeUnions.set(elevation, { shapes: piece.shapes, rings: made });
-    }
-    // § 13.4.6: nothing past Limits' reach, in any mode.
-    const shown = clipToReach(visionSource, made, elevation);
-    if (shown !== made) {
-      ops++;
-      clipped++;
-      for (const ring of shown) ring.elevation = elevation;
-    }
-    rings.push(...shown);
+/** One elevation's pieces as merged rings, cut to Limits' reach. */
+function revealRings(visionSource, elevation, piece, counts) {
+  // § 13.4.4: the same rings for the same tiles, so everything downstream can tell nothing changed.
+  const wholeOnly = !piece.paths.length;
+  const known = wholeOnly ? wholeUnions.get(elevation) : null;
+  let made;
+  if (known && (known.shapes.length === piece.shapes.length) && known.shapes.every((s, i) => s === piece.shapes[i])) {
+    made = known.rings;
+  } else {
+    const c = new ClipperLib.Clipper();
+    c.AddPaths([...piece.paths, ...piece.shapes.flatMap((shape) => shape.polygons.map(toPath))], ClipperLib.PolyType.ptSubject, true);
+    const out = new ClipperLib.Paths();
+    c.Execute(ClipperLib.ClipType.ctUnion, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+    counts.ops++;
+    made = toPolygons(out);
+    for (const ring of made) ring.elevation = elevation;
+    if (wholeOnly) wholeUnions.set(elevation, { shapes: piece.shapes, rings: made });
   }
-  stats.builds++;
-  stats.lastBuild = { observer: visionSource.object?.name, whole, whole3d, seen, skipped, clipped, ops, rings: rings.length,
-    ms: +(performance.now() - t0).toFixed(2) };
-  return rings;
+  // § 13.4.6: nothing past Limits' reach, in any mode.
+  const shown = clipToReach(visionSource, made, elevation);
+  if (shown !== made) {
+    counts.ops++;
+    counts.clipped++;
+    for (const ring of shown) ring.elevation = elevation;
+  }
+  return shown;
 }
 
 /**

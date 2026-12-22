@@ -1,0 +1,32 @@
+_id: Pf1csRulesJrnl01
+_key: '!journal!Pf1csRulesJrnl01'
+categories: []
+flags: {}
+folder: null
+name: Cover and Sight
+ownership:
+  default: 0
+pages:
+  - _id: Pf1csConcealed01
+    _key: '!journal.pages!Pf1csRulesJrnl01.Pf1csConcealed01'
+    category: null
+    flags: {}
+    image: {}
+    name: Concealed
+    ownership:
+      default: -1
+    sort: 100000
+    src: null
+    system: {}
+    text:
+      content: '<p>Something stands between the attacker and the target (fog, foliage, darkness, invisibility), so an attack that would hit may miss anyway.</p><ul><li><strong>Normal concealment:</strong> 20% miss chance.</li><li><strong>Total concealment:</strong> 50% miss chance. The attacker can''t see the target and attacks the square it thinks the target is in. An invisible creature has total concealment, and every creature has total concealment against a blinded attacker.</li><li>Roll the miss chance after an attack hits: a result at or under the chance misses.</li><li><strong>Blind-Fight:</strong> roll the miss chance twice and use the better roll.</li><li>Concealment doesn''t stack; use the highest.</li></ul><p><em>Automation:</em> each attack on a card against a concealed target gets a miss chance button. Click it once the attack hits.</p>'
+      format: 1
+      markdown: ''
+    title:
+      level: 1
+      show: true
+    type: text
+    video:
+      controls: true
+      volume: 0.5
+sort: 0

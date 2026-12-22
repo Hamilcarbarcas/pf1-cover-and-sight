@@ -1,6 +1,6 @@
 // The concealment miss chance as a button on each attack of the card (DESIGN.md § 10.13). State
 // lives in the message's flags, set before the card is created; buttons are rebuilt from it on
-// every render, in each attack's own button row, like astora's action buttons.
+// every render, in each attack's own button row.
 
 import { MODULE_ID } from "../const.mjs";
 import { MISS_CHANCE, concealmentAgainst, hasBlindFight, loc, missChanceNote, whyOf } from "../concealment/concealment.mjs";

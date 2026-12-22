@@ -1,5 +1,5 @@
 // Concealment (src/concealment/concealment.mjs): registration, variants (both flag scopes),
-// pairwise providers, and the miss-chance note. Ported from astora-mod's conditions tests.
+// pairwise providers, and the miss-chance note.
 //
 // Run from the module root:  node tests/concealment.test.mjs
 
@@ -60,12 +60,20 @@ await test("registers concealed, lets a module change its entry, and unions invi
   assert.deepEqual(registry.map.get("invisible")._source.statuses, ["x", "concealed"]);
 });
 
-await test("without a journal, the entry carries none", () => {
+await test("by default, the entry carries this module's icon and rules page", () => {
   const registry = stubRegistry();
   hooks[concealment.CONDITION_HOOK] = [];
   hooks["pf1.register.Conditions"].forEach((fn) => fn(registry));
+  assert.equal(registry.registered.concealed.texture, "modules/pf1-cover-and-sight/icons/concealed.svg");
+  assert.equal(registry.registered.concealed.journal,
+    "Compendium.pf1-cover-and-sight.rules.JournalEntry.Pf1csRulesJrnl01.JournalEntryPage.Pf1csConcealed01");
+});
+
+await test("a module that clears the journal leaves the entry without one", () => {
+  const registry = stubRegistry();
+  hooks[concealment.CONDITION_HOOK] = [(entry) => { entry.journal = null; }];
+  hooks["pf1.register.Conditions"].forEach((fn) => fn(registry));
   assert.equal("journal" in registry.registered.concealed, false);
-  assert.equal(registry.registered.concealed.texture, "icons/svg/eye.svg");
 });
 
 /* ---- variants --------------------------------------------------------------- */
@@ -73,11 +81,11 @@ await test("without a journal, the entry carries none", () => {
 const effect = (flags = {}, parent = null) => ({ statuses: new Set(["concealed"]), flags, parent });
 const actor = (statuses, effects = [], items = []) => ({ statuses: new Set(statuses), appliedEffects: effects, items });
 
-await test("concealmentOf: none, normal default, own flag, legacy flag, buff flag, invisible", () => {
+await test("concealmentOf: none, normal default, own flag, foreign flag ignored, buff flag, invisible", () => {
   assert.equal(concealment.concealmentOf(actor([])), null);
   assert.equal(concealment.concealmentOf(actor(["concealed"], [effect()])), "normal");
   assert.equal(concealment.concealmentOf(actor(["concealed"], [effect({ "pf1-cover-and-sight": { concealedVariant: "total" } })])), "total");
-  assert.equal(concealment.concealmentOf(actor(["concealed"], [effect({ "astora-mod": { concealedVariant: "total" } })])), "total");
+  assert.equal(concealment.concealmentOf(actor(["concealed"], [effect({ "astora-mod": { concealedVariant: "total" } })])), "normal");
   const buff = { documentName: "Item", hasItemBooleanFlag: (f) => f === "totalConcealment" };
   assert.equal(concealment.concealmentOf(actor(["concealed"], [effect({}, buff)])), "total");
   assert.equal(concealment.concealmentOf(actor(["concealed", "invisible"], [])), "total");

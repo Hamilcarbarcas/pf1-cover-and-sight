@@ -63,6 +63,70 @@
       "RelativeIcons": {
         "Name": "Cover and concealment icons on tokens",
         "Hint": "While you see through one token, others show blue (cover) or teal (concealment) icons relative to it."
+      },
+      "SightOverWalls": {
+        "Name": "Sight over walls",
+        "Hint": "Tokens see each other over walls lower than the sightline between them."
+      },
+      "RevealTiles": {
+        "Name": "Reveal tiles",
+        "Hint": "Raised tiles above a token's eyes show over the walls that hide them, per each tile's Reveal setting. Needs pf1-lighting."
+      },
+      "UmbraFullDepth": {
+        "Name": "Wall umbra full-fog height",
+        "Hint": "How high (ft) the hidden part of a wall umbra must reach before it is fogged like ground behind a full wall; lower parts fade lighter. 0 draws every umbra at its lightest. Needs pf1-lighting."
+      },
+      "UmbraSeeHeight": {
+        "Name": "Minimum height to see",
+        "Hint": "Ground behind a low wall shows once a token can see this high (ft) above it. 0 = the ground itself."
+      },
+      "UmbraWorker": {
+        "Name": "Work out wall umbras in the background",
+        "Hint": "Keeps movement smoother on busy scenes by working out wall umbras on a separate thread. They trail a moving token by a moment, and catch up when it stops."
+      },
+      "WallUmbras": {
+        "Name": "Wall umbras",
+        "Hint": "Ground just behind a wall lower than a token's eyes stays fogged, and tokens standing there show only if tall enough to see. Needs pf1-lighting and Sight over walls."
+      },
+      "FloorHeight": {
+        "Name": "Floor height",
+        "Hint": "Tokens step up onto Floor Height regions and back down off them."
+      },
+      "StepOntoTiles": {
+        "Name": "Step onto low tiles",
+        "Hint": "Tokens step up onto Solid tiles no higher than their Vault Height above them, and back down. Needs Floor height on."
+      },
+      "AutoTokenHeight": {
+        "Name": "Automatic Token Height",
+        "Hint": "A token without its own Token Height sees from a height set by its size: multiplier × grid distance × size in squares × texture scale. Off: the default Token Height below."
+      },
+      "DefaultTokenHeight": {
+        "Name": "Default Token Height",
+        "Hint": "How far above its feet a token without its own Token Height sees from, in scene units, while automatic height is off."
+      },
+      "TokenHeightMultiplier": {
+        "Name": "Token Height Multiplier",
+        "Hint": "Automatic height per square of token size, as a fraction of the grid distance."
+      },
+      "WallHeightLabels": {
+        "Name": "Wall Height Labels",
+        "Hint": "On the Walls layer, show each wall's top / bottom where it has either."
+      },
+      "TokenHeightAutomation": {
+        "Name": "Automatic Token Heights",
+        "Hint": "Automatically set each token's Token Height (where it sees from) and Vault Height from actor data (height string, size, stature)."
+      },
+      "DefaultMediumHeight": {
+        "Name": "Default Medium Creature Height (ft)",
+        "Hint": "Height in feet for a medium-sized tall creature with no listed height. Other sizes scale by ×2 per step up, ÷2 per step down. Long creatures use half the tall height."
+      },
+      "TileHoverFade": {
+        "Name": "Tile hover fade",
+        "Hint": "Overhead tiles fade while the pointer rests on them. Off keeps them solid."
+      },
+      "TokenOverLowTiles": {
+        "Name": "Tokens over low tiles (% of height)",
+        "Hint": "A token is drawn above a Solid tile it overlaps when the tile's top is no more than this share of the token's height above its feet. 0: off."
       }
     },
     "Wall": {
@@ -72,6 +136,59 @@
         "Cover": "Cover only",
         "None": "None",
         "Hint": "Auto: blocks attacks if it blocks movement. Cover only: cover, never total cover (bars, grates). None: no cover."
+      }
+    },
+    "Heights": {
+      "Legend": "Wall Height",
+      "Top": "Top",
+      "Bottom": "Bottom",
+      "RangeTop": {
+        "Label": "Range Top",
+        "Hint": "Highest elevation this reaches, for wall heights. Blank: its own elevation."
+      },
+      "Scene": {
+        "Label": "Wall and token heights",
+        "Hint": "Off: every wall blocks at full height in this scene."
+      },
+      "VaultHeight": {
+        "Label": "Vault Height",
+        "Hint": "Max wall top this token can step over (units above its feet). Overrides Token Height for movement only. 0 or unset = use Token Height."
+      },
+      "TokenHeight": {
+        "Label": "Token Height",
+        "Hint": "How far above its feet this token sees from. 0 = the default from this module's settings (now {current})."
+      }
+    },
+    "Tile": {
+      "Solid": {
+        "Label": "Solid",
+        "Hint": "Walls around its art, up to its elevation; they move with it. Tokens step onto it if it's within their Vault Height. Uncheck for roofs."
+      },
+      "Reveal": {
+        "Label": "Reveal",
+        "Whole": "Whole tile",
+        "Seen": "Seen part",
+        "Off": "Off",
+        "Hint": "Shown over walls to tokens below it: all once any is seen, or only what clears the walls."
+      },
+      "OcclusionLink": {
+        "Label": "Occlusion Link",
+        "Hint": "Tiles sharing a link fade when a source tile with it fades."
+      },
+      "LinkSource": {
+        "Label": "Link Source"
+      },
+      "BetterRoofs": "Tile options (PF1 Cover and Sight) are off while Better Roofs is active. Disable Better Roofs to use them."
+    },
+    "Concealed": {
+      "Name": "Concealed",
+      "NameTotal": "Concealed (Total)",
+      "Description": "<p>Attacks against this creature have a miss chance: 20% (normal) or 50% (total).</p>",
+      "Prompt": {
+        "Title": "Concealed – {name}",
+        "Content": "<p>Normal concealment is a 20% miss chance; total is 50%.</p>",
+        "Normal": "Normal (20%)",
+        "Total": "Total (50%)"
       }
     },
     "MissChance": {

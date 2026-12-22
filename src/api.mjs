@@ -26,7 +26,7 @@ export const api = {
   cover: coverApi,
   /** The attack dialog: computed defaults for a use, the form keys, where the choice lands on `shared`. */
   attack: { defaultsFor, registerAttackTargets, registerRemoteAssess, FORM_COVER, FORM_CONCEALMENT, SHARED_KEY, ROLLED_HOOK },
-  /** Icons on tokens relative to the token you see through: `viewer()`, `current()`, `refresh()`. */
+  /** Icons on tokens relative to the viewing token: `viewer()`, `current()`, `refresh()`. */
   icons: iconsApi,
   floorHeight: floorHeightApi,
   tileOptions: tileOptionsApi,
@@ -40,15 +40,15 @@ export const api = {
   /**
    * Wall and token heights, from this module's height engine (heights.mjs): `wallBounds(wall)`,
    * `edgeBounds(edge)`, `ownerOf(edge)`, `eyeOf(token)`, `eyeHeight(token)`, `vaultTopOf(token)`,
-   * `active(scene)` (also `sceneOn`), `ready()`, `provider()`; and the writers below. Replaces
-   * `token.losHeight` and `WallHeight.getWallBounds` from v13's wall-height.
+   * `active(scene)` (also `sceneOn`), `ready()`, `provider()`; and the writers below. In place of
+   * Wall Height's `token.losHeight` and `WallHeight.getWallBounds`.
    */
   heights: {
     ...heightReaders,
     setVisionHeight, setVaultHeight, setTokenHeights,
     computeActorHeight, applyHeightsToActor, applyHeightsToAllActors,
   },
-  /** Copy astora-mod's stored data into this module (DESIGN.md § 10.1). Dry run unless `{ dryRun: false }`. */
+  /** Convert v13's Fade When Under tiles to core's Fade + Vision modes. Dry run unless `{ dryRun: false }`. */
   migrate,
 };
 

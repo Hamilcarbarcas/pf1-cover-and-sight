@@ -1,6 +1,6 @@
 // Height engine: wall and token heights on top of core v14 (DESIGN.md § 10.5). Core has Scene Levels
-// but no numeric wall height, so this does at run time what the wall-height module did on v13. It
-// reads wall-height's flag layout (heights.mjs), so v13 worlds carry over with no data change.
+// but no numeric wall height, so this does at run time what the Wall Height module did on v13, from
+// the same flag layout (heights.mjs): worlds carry over with no data change.
 //
 //   - Filters every sight, light, darkness, sound and movement sweep by wall height: a wall stops a
 //     sweep only if the source's height span lies within the wall's bottom and top.
@@ -12,9 +12,9 @@
 //   - Refreshes perception when a height changes: core does not for a flags-only update.
 //   - Raises a door's art to its bottom, so a door on a raised floor draws above that floor.
 //
-// Not carried over from wall-height: its "advanced lighting" switch (every light and sound here uses
-// its own elevation and range top, as wall-height does with that switch on, which it is in both live
-// worlds), and its per-viewer hiding of darkness regions and door icons by eye height.
+// Not carried over from Wall Height: its "advanced lighting" switch (every light and sound here uses
+// its own elevation and range top, as Wall Height does with that switch on), and its per-viewer hiding
+// of darkness regions and door icons by eye height.
 
 import { MODULE_ID } from "../const.mjs";
 import {
@@ -37,24 +37,24 @@ function registerSettings() {
     redrawLabels();
   };
   game.settings.register(MODULE_ID, "autoTokenHeight", {
-    name: "Automatic Token Height",
-    hint: "A token without its own Token Height sees from a height set by its size: multiplier × grid distance × size in squares × texture scale. Off: the default Token Height below.",
+    name: "PF1CS.Settings.AutoTokenHeight.Name",
+    hint: "PF1CS.Settings.AutoTokenHeight.Hint",
     scope: "world", config: true, type: Boolean, default: SETTING_DEFAULTS.autoTokenHeight, onChange,
   });
   game.settings.register(MODULE_ID, "defaultTokenHeight", {
-    name: "Default Token Height",
-    hint: "How far above its feet a token without its own Token Height sees from, in scene units, while automatic height is off.",
+    name: "PF1CS.Settings.DefaultTokenHeight.Name",
+    hint: "PF1CS.Settings.DefaultTokenHeight.Hint",
     scope: "world", config: true, type: Number, default: SETTING_DEFAULTS.defaultTokenHeight, onChange,
   });
   game.settings.register(MODULE_ID, "tokenHeightMultiplier", {
-    name: "Token Height Multiplier",
-    hint: "Automatic height per square of token size, as a fraction of the grid distance.",
+    name: "PF1CS.Settings.TokenHeightMultiplier.Name",
+    hint: "PF1CS.Settings.TokenHeightMultiplier.Hint",
     scope: "world", config: true, type: Number, default: SETTING_DEFAULTS.tokenHeightMultiplier,
     range: { min: 0.1, max: 2, step: 0.01 }, onChange,
   });
   game.settings.register(MODULE_ID, "wallHeightLabels", {
-    name: "Wall Height Labels",
-    hint: "On the Walls layer, show each wall's top / bottom where it has either.",
+    name: "PF1CS.Settings.WallHeightLabels.Name",
+    hint: "PF1CS.Settings.WallHeightLabels.Hint",
     scope: "world", config: true, type: Boolean, default: SETTING_DEFAULTS.wallHeightLabels, onChange,
   });
 }
@@ -69,9 +69,9 @@ const parse = (raw) => {
 };
 
 /**
- * Copy wall-height's stored world settings into any of ours never set, once. wall-height has no v14
- * version, so its settings are no longer registered, but their stored values remain. Without the copy,
- * every token with no height of its own would change eye level (both live worlds use non-default ones).
+ * Copy Wall Height's stored world settings into any of this module's never set, once. Wall Height has no
+ * v14 version, so its settings are no longer registered, but their stored values remain. Without the
+ * copy, every token with no height of its own would change eye level wherever they were changed.
  */
 async function copyWallHeightSettings() {
   if (!game.user.isGM) return;
@@ -249,13 +249,13 @@ function onRenderWallConfig(app, element) {
   if (!anchor) return;
   const { bottom, top } = wallBounds(app.document);
   anchor.insertAdjacentHTML("afterend", `<fieldset>
-    <legend>Wall Height</legend>
+    <legend>${game.i18n.localize("PF1CS.Heights.Legend")}</legend>
     <div class="form-group">
-      <label>Top</label>
+      <label>${game.i18n.localize("PF1CS.Heights.Top")}</label>
       <input name="flags.${WALL_HEIGHT_ID}.top" type="number" step="any" value="${valueOf(top)}" placeholder="Infinity">
     </div>
     <div class="form-group">
-      <label>Bottom</label>
+      <label>${game.i18n.localize("PF1CS.Heights.Bottom")}</label>
       <input name="flags.${WALL_HEIGHT_ID}.bottom" type="number" step="any" value="${valueOf(bottom)}" placeholder="-Infinity">
     </div>
   </fieldset>`);
@@ -269,11 +269,11 @@ function onRenderRangeTop(app, element) {
   if (!anchor) return;
   const top = Number(app.document.flags?.levels?.rangeTop);
   anchor.insertAdjacentHTML("afterend", `<div class="form-group slim">
-    <label>Range Top <span class="units">(${unitsOf(app.document.parent)})</span></label>
+    <label>${game.i18n.localize("PF1CS.Heights.RangeTop.Label")} <span class="units">(${unitsOf(app.document.parent)})</span></label>
     <div class="form-fields">
       <input name="flags.levels.rangeTop" type="number" step="any" value="${valueOf(top)}" placeholder="Infinity">
     </div>
-    <p class="hint">Highest elevation this reaches, for wall heights. Blank: its own elevation.</p>
+    <p class="hint">${game.i18n.localize("PF1CS.Heights.RangeTop.Hint")}</p>
   </div>`);
   app.setPosition({ height: "auto" });
 }
@@ -284,11 +284,11 @@ function onRenderSceneConfig(app, element) {
   if (!anchor) return;
   const checked = sceneHeightsOn(app.document) ? "checked" : "";
   anchor.insertAdjacentHTML("afterend", `<fieldset>
-    <legend>Wall Height</legend>
+    <legend>${game.i18n.localize("PF1CS.Heights.Legend")}</legend>
     <div class="form-group">
-      <label>Wall and token heights</label>
+      <label>${game.i18n.localize("PF1CS.Heights.Scene.Label")}</label>
       <input name="flags.${WALL_HEIGHT_ID}.advancedVision" type="checkbox" ${checked}>
-      <p class="hint">Off: every wall blocks at full height in this scene.</p>
+      <p class="hint">${game.i18n.localize("PF1CS.Heights.Scene.Hint")}</p>
     </div>
   </fieldset>`);
 }

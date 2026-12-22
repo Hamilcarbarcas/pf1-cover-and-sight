@@ -1,21 +1,10 @@
-// Vault Height
+// Vault Height (`flags.pf1-cover-and-sight.vaultHeight`): how high a token steps over walls, apart
+// from Token Height, which it overrides for movement only. Without it, Token Height decides both: a
+// token with Token Height 5 sees from elevation + 5 and steps over walls whose top is below that.
 //
-// Adds a per-token "Vault Height" flag (flags.pf1-cover-and-sight.vaultHeight) that
-// overrides Token Height for movement collision only, leaving vision/LOS elevation unchanged.
-//
-// Token Height alone decides both: a token with Token Height = 5 sees from elevation+5 AND can
-// step over any wall whose top < elevation+5. Vault Height sets a separate movement threshold.
-//
-// Public API (game.modules.get("pf1-cover-and-sight").api.heights):
-//   setVisionHeight(tokenOrDoc, value)          – sets the Token Height flag (flags.wall-height.tokenHeight)
-//   setVaultHeight(tokenOrDoc, value)           – sets the vaultHeight flag
-//   setTokenHeights(tokenOrDoc, { visionHeight, vaultHeight })  – sets both in one update
-//
-// Each function accepts: a canvas Token, a TokenDocument, a PrototypeToken, or an Actor.
-// Passing an Actor targets the prototype token. Passing 0 or null clears the override.
-//
-// The height engine (height-engine.mjs) applies Vault Height to movement sweeps. This file adds the
-// Token Height and Vault Height fields to token config and the writers above.
+// The height engine (height-engine.mjs) applies it to movement sweeps. This file adds the Token Height
+// and Vault Height fields to token config, and the writers for `api.heights`: each takes a Token,
+// TokenDocument, PrototypeToken or Actor (its prototype token); 0 or null clears the value.
 
 import { MODULE_ID, flagOf } from "../const.mjs";
 import { WALL_HEIGHT_ID, eyeHeight } from "./heights.mjs";
@@ -43,11 +32,11 @@ function injectVaultHeightField(app, root) {
   anchor.insertAdjacentHTML(
     "afterend",
     `<div class="form-group slim">
-      <label>Vault Height <span class="units">(${distance})</span></label>
+      <label>${game.i18n.localize("PF1CS.Heights.VaultHeight.Label")} <span class="units">(${distance})</span></label>
       <div class="form-fields">
         <input type="number" step="any" name="flags.${MODULE_ID}.${FLAG_KEY}" placeholder="units" value="${vaultHeight}">
       </div>
-      <p class="hint">Max wall top this token can step over (units above its feet). Overrides Token Height for movement only. 0 or unset = use Token Height.</p>
+      <p class="hint">${game.i18n.localize("PF1CS.Heights.VaultHeight.Hint")}</p>
     </div>`
   );
   app.setPosition({ height: "auto" });
@@ -65,11 +54,11 @@ function injectTokenHeightField(app, root) {
   anchor.insertAdjacentHTML(
     "afterend",
     `<div class="form-group slim">
-      <label>Token Height <span class="units">(${units})</span></label>
+      <label>${game.i18n.localize("PF1CS.Heights.TokenHeight.Label")} <span class="units">(${units})</span></label>
       <div class="form-fields">
         <input type="number" step="any" name="flags.${WALL_HEIGHT_ID}.tokenHeight" placeholder="units" value="${own}">
       </div>
-      <p class="hint">How far above its feet this token sees from. 0 = the default from this module's settings (now ${current}).</p>
+      <p class="hint">${game.i18n.format("PF1CS.Heights.TokenHeight.Hint", { current })}</p>
     </div>`
   );
 }

@@ -12,5 +12,4 @@ import "./cover/cover.mjs";
 import "./attack/attack-dialog.mjs";
 import "./attack/miss-chance.mjs";
 import "./display/icons.mjs";
-import "./migrate.mjs";
 import "./api.mjs";

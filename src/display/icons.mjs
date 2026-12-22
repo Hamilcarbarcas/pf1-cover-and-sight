@@ -1,4 +1,4 @@
-// Cover and concealment shown on tokens, relative to the token you're seeing through (DESIGN.md § 4,
+// Cover and concealment shown on tokens, relative to the viewing token (DESIGN.md § 4,
 // § 10.14, § 10.15). Drawn in the token's top-right corner, apart from its effect icons (top left),
 // on colored squares: blue for cover, teal for concealment. Never documents; this client only.
 
@@ -113,7 +113,7 @@ async function recompute() {
   const from = enabled() ? viewer() : null;
   if (from) {
     // Only tokens drawn for this viewer: a totally concealed one that isn't drawn needs no icon.
-    // God's eye (§ 10.17): only your targets, which also follow an area being placed.
+    // God's eye (§ 10.17): only the user's targets, which also follow an area being placed.
     const pool = godsEye() ? [...(game.user.targets ?? [])] : canvas.tokens.placeables;
     const tokens = pool.filter((t) => t !== from && !t.isPreview && t.visible && t.actor);
     const todo = [];

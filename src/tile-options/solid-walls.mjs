@@ -38,7 +38,7 @@ export const isSolid = (doc) => flagOf(doc, FLAG_SOLID) !== false;
 
 // A solid tile needs a height above its level's ground and must be a surface (§ 13.1): visible and
 // fully opaque.
-const qualifies = (doc, level = canvas.level) => isSolid(doc) && !doc.hidden && (doc.alpha >= 1)
+export const qualifies = (doc, level = canvas.level) => isSolid(doc) && !doc.hidden && (doc.alpha >= 1)
   && Number.isFinite(doc.elevation) && (doc.elevation > (level?.elevation.base ?? 0));
 
 /** The levels of a scene a tile is on. */
@@ -77,7 +77,7 @@ function edgesFor(tile, level) {
   if (!(top > bottom)) return { edges: [], signature: "" };
 
   // Stands in for a WallDocument wherever an edge's owner is read (heights.mjs `ownerOf`): the flags on
-  // the object itself, as on a v14 wall edge, and `document` pointing back for readers of v13's shape.
+  // the object itself, as on a wall edge, and `document` pointing back for readers of `edge.object.document`.
   const object = {
     id: `${EDGE_PREFIX}.${tile.id}`,
     tile,
