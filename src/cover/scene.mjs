@@ -55,9 +55,9 @@ export function wallsBetween(a, b) {
 }
 
 /**
- * Walls that hide what's behind them without stopping attacks (§ 10.11): curtains, illusory walls,
- * vegetation drawn as limited sight. Sight-restricting, not blocking line of effect from `a`, and not
- * waived by a proximity threshold.
+ * Walls that hide what's behind them without giving cover (§ 10.11, § 10.25): curtains, illusory walls,
+ * vegetation drawn as limited sight. Sight-restricting, no cover from `a`, and not waived by a
+ * proximity threshold.
  */
 export function concealingWallsBetween(a, b) {
   const minX = Math.min(a.bounds.x, b.bounds.x);
@@ -71,7 +71,7 @@ export function concealingWallsBetween(a, b) {
   for (const edge of canvas.edges.getEdges(rect, { includeOuterBounds: false })) {
     if (edge.type !== "wall" || !(edge.sight > CONST.WALL_SENSE_TYPES.NONE)) continue;
     if (!segmentMeetsHull(hull, edge.a, edge.b)) continue;
-    if (lineOfEffectOf(edge, origin) === "block") continue;
+    if (lineOfEffectOf(edge, origin) !== "none") continue;
     if (edge.direction && edge.orientPoint(origin) === edge.direction) continue;
     if (edge.applyThreshold?.("sight", origin)) continue;
     const { bottom, top } = edgeBounds(edge);

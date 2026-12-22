@@ -23,6 +23,8 @@
 // See DESIGN-sight-over-walls.md. Section markers below point into it.
 // ===========================================================================
 
+import { askedAbout, seenOverWalls } from "./over-walls.mjs";
+import { lineOfEffectOf } from "../cover/scene.mjs";
 import { floorAt, floorGeneration, CHANGED_HOOK as FLOOR_CHANGED_HOOK } from "../floor-height/floor-height.mjs";
 import {
   tileShape, listSurfaces, describePartition, drawSurfaces, clearSurfaces, surfaceStats,
@@ -1379,11 +1381,20 @@ function doorFeet(doorControl) {
   return Number.isFinite(bottom) ? bottom : 0;
 }
 
+/** § 10.25: what a visibility question from outside asks here, where it can be answered; else null. */
+function questionAbout(target, point) {
+  const mode = askedAbout(target, point);
+  if (!mode || (canvas.level && (target.document.level !== canvas.level.id))) return null;
+  // Over walls: only where the outline pass runs. Past cover: always, since cover walls drop out.
+  return (mode === "pastCover") || (isEnabled() && advancedVision(canvas.scene)) ? mode : null;
+}
+
 function testLOS(wrapped, visionSource, mode, target, test) {
   const result = wrapped(visionSource, mode, target, test);
   const isDoor = target instanceof foundry.canvas.containers.DoorControl;
   if (!isDoor && !(target instanceof foundry.canvas.placeables.Token)) return result;
-  const second = target === pending;
+  const question = isDoor ? null : questionAbout(target, test.point);
+  const second = (target === pending) || !!question;
   // Core's own pass, where core says no: never widened outside the second pass.
   if (!result && !second) return result;
 
@@ -1419,10 +1430,15 @@ function testLOS(wrapped, visionSource, mode, target, test) {
 
   // The second pass: blocked by a tall wall, in a wall umbra, or under a roof. Can its top be seen?
   const eye = eyeOf(visionSource.object);
-  const top = eyeOf(target);
+  // A question's point carries the feet there, which on a path may not be where the token stands now.
+  const top = question ? test.point.elevation + eyeHeight(target) : eyeOf(target);
   if (!Number.isFinite(eye) || !Number.isFinite(top)) return false;
 
-  return sightlineClears(traceSightline(visionSource, test.point, eye, top));
+  let crossings = traceSightline(visionSource, test.point, eye, top);
+  if (question === "pastCover") {
+    crossings = crossings?.filter((c) => !c.edge || lineOfEffectOf(c.edge, visionSource.origin) === "none") ?? null;
+  }
+  return sightlineClears(crossings);
 }
 
 // Core's pass runs untouched. Only a token it hides gets the second pass, so
@@ -1783,6 +1799,11 @@ Hooks.once("setup", () => {
 
 /** Console and API surface (pf1-cover-and-sight `api.sightOverWalls`). */
 export const sightOverWallsApi = {
+  /**
+   * § 10.25: run `fn` (a pf1-lighting `perceive` / `perceivedAlong` call) with these tokens counting as
+   * seen over low walls, as the canvas draws them. `{ points }`: path centers to judge instead.
+   */
+  seenOverWalls,
   /** Every wall and roof crossing between two tokens' sightline, with heights, any wall umbra, any roof over it. */
   explain: (observer, target) => explain(observer, target),
   /** § 12.17: a door icon's two test points from an observer (wall or wall id): sight, umbra, roof. */

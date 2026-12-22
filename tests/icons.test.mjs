@@ -6,6 +6,8 @@
 import assert from "node:assert/strict";
 
 const S = 100;
+// A pass waits a frame once its budget is spent; a still clock keeps every pass in one go on a busy machine.
+performance.now = () => 0;
 const hooks = {};
 globalThis.Hooks = {
   on: (name, fn) => (hooks[name] ??= []).push(fn),
@@ -99,7 +101,7 @@ globalThis.libWrapper = { register: (_m, target, fn) => (wrappers[target] = fn) 
 globalThis.game = {
   modules: { get: (id) => (id === "lib-wrapper" ? { active: true } : null) },
   settings: { register: (_m, k, c) => (settings[k] = c.default), get: (_m, k) => settings[k] },
-  i18n: { has: () => false },
+  i18n: { has: () => false, localize: (key) => key },
   user: { isGM: false, targets: new Set() },
 };
 const tokens = [];
@@ -302,6 +304,92 @@ await test("total cover is drawn inverted: black square, colored rim and glyph",
   wrappers["foundry.canvas.placeables.Token.prototype._refreshEffects"].call(t, () => {});
   assert.equal(painted[0].color, 0x000000);
   assert.equal(t._pf1csLayer.children.find((c) => c instanceof Sprite).tint, 0x2f6fd1);
+});
+
+await test("a moving token is worked out where it stops, not partway along", async () => {
+  const a = token("A", 0, 2);
+  const t = token("T", 1, 2);
+  t.document.object = t;
+  bars(3);
+  canvas.tokens.controlled = [a];
+  debounced();
+  assert.deepEqual(icons.iconsApi.current(), {});
+
+  const leg = () => {
+    let done;
+    t.movementAnimationPromise = new Promise((resolve) => (done = resolve));
+    hooks.updateToken.forEach((fn) => fn(t.document, { x: 6 * S }));
+    return done;
+  };
+  const endFirst = leg();
+  t.bounds = new Rect(1.5 * S, 2 * S, S, S);
+  debounced(); // something else starts a pass mid-move: partway along, still clear of the bars
+  assert.deepEqual(icons.iconsApi.current(), {});
+
+  const endSecond = leg(); // carried on before the first leg ended
+  endFirst();
+  await new Promise((resolve) => setTimeout(resolve));
+  assert.deepEqual(icons.iconsApi.current(), {}, "still moving");
+
+  t.bounds = new Rect(6 * S, 2 * S, S, S);
+  t.movementAnimationPromise = null;
+  endSecond();
+  await new Promise((resolve) => setTimeout(resolve));
+  assert.deepEqual(icons.iconsApi.current(), { T: [{ kind: "cover", grade: "cover" }] });
+});
+
+await test("hovering an icon shows its tooltip, and nothing else on the token does", async () => {
+  const a = token("A", 0, 2);
+  const t = token("T", 6, 2);
+  bars(3);
+  canvas.tokens.controlled = [a];
+  debounced();
+  wrappers["foundry.canvas.placeables.Token.prototype._refreshEffects"].call(t, () => {});
+
+  const listeners = {};
+  const root = globalThis.document;
+  globalThis.document = {
+    ...root,
+    addEventListener: (name, fn) => (listeners[name] = fn),
+    createElement: () => ({ style: {} }),
+    body: { append() {} },
+  };
+  class Tooltip {
+    static TOOLTIP_ACTIVATION_MS = 0;
+    element = null;
+    activate(element, { text }) {
+      Object.assign(this, { element, text });
+    }
+    deactivate() {
+      this.element = null;
+    }
+  }
+  game.tooltip = new Tooltip();
+  Object.assign(canvas, {
+    app: { view: {} },
+    canvasCoordinatesFromClient: ({ x, y }) => ({ x: x / 2, y: y / 2 }),
+    clientCoordinatesFromCanvas: ({ x, y }) => ({ x: x * 2, y: y * 2 }),
+  });
+  canvas.tokens.objects = { children: tokens };
+  hooks.ready.forEach((fn) => fn());
+  // Client coordinates: the canvas at a zoom of 2.
+  const move = async (x, y, extra = {}) => {
+    listeners.pointermove({ clientX: x * 2, clientY: y * 2, buttons: 0, target: canvas.app.view, ...extra });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return game.tooltip.element && game.tooltip.text;
+  };
+
+  assert.equal(await move(690, 210), "PF1CS.Icons.cover.cover");
+  assert.deepEqual(game.tooltip.element.style, { left: "1360px", top: "400px", width: "40px", height: "40px" });
+  assert.equal(await move(650, 250), null, "the token's middle");
+  assert.equal(await move(690, 210, { target: {} }), null, "under a window");
+  assert.equal(await move(690, 210, { buttons: 1 }), null, "dragging");
+  assert.ok(await move(690, 210));
+  hooks.canvasPan.forEach((fn) => fn());
+  assert.equal(game.tooltip.element, null, "panned");
+  t.visible = false;
+  assert.equal(await move(690, 211), null, "a token not drawn");
+  globalThis.document = root;
 });
 
 console.log(`\n${passed} passed`);

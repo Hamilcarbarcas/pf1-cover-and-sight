@@ -209,6 +209,7 @@ function judgeLine(p, eye, c, square, target, { walls, creatures, body = SOFT_BO
   const contact = { x: p.x + (c.x - p.x) * tContact, y: p.y + (c.y - p.y) * tContact };
   const strong = [];
   const weak = [];
+  const weakWalls = [];
   const wallIds = [];
   const creatureIds = [];
 
@@ -218,7 +219,9 @@ function judgeLine(p, eye, c, square, target, { walls, creatures, body = SOFT_BO
     if (t === null || t > tContact + 1e-3) continue;
     const s = Math.min(t / tContact, 1);
     if (s <= EPS) continue;
-    (wall.loe === "block" ? strong : weak).push(projected(eye, s, wall.bottom, wall.top));
+    const span = projected(eye, s, wall.bottom, wall.top);
+    (wall.loe === "block" ? strong : weak).push(span);
+    if (wall.loe !== "block") weakWalls.push(span);
     wallIds.push(wall.id);
   }
 
@@ -239,10 +242,12 @@ function judgeLine(p, eye, c, square, target, { walls, creatures, body = SOFT_BO
   const lo = target.bottom;
   const hi = target.bottom + bodyHeight(target);
   const h = bodyHeight(target);
+  const hidden = unionLength([...strong, ...weak], lo, hi) / h;
   return {
     from: p, to: c, contact,
     hiddenStrong: unionLength(strong, lo, hi) / h,
-    hidden: unionLength([...strong, ...weak], lo, hi) / h,
+    hidden,
+    hiddenWalls: creatureIds.length ? unionLength([...strong, ...weakWalls], lo, hi) / h : hidden,
     walls: wallIds,
     creatures: creatureIds,
   };
@@ -360,13 +365,14 @@ const minRank = (a, b) => (RANK[a] <= RANK[b] ? a : b);
 
 /**
  * One set of lines graded. Walls that block line of effect count in full; "Cover only" walls and
- * creatures can raise the grade at most to cover (soft cover, bars).
+ * creatures can raise the grade at most to cover (soft cover, bars). `hard`: the walls' own share.
  */
 function gradeLines(lines, world) {
   const hidden = mean(lines, "hidden");
   const strong = gradeFor(mean(lines, "hiddenStrong"), world);
   const grade = maxRank(strong, minRank(gradeFor(hidden, world), "cover"));
-  return { grade, hidden, soft: RANK[grade] > RANK[strong] && lines.some((l) => l.creatures.length) };
+  const hard = maxRank(strong, minRank(gradeFor(mean(lines, "hiddenWalls"), world), "cover"));
+  return { grade, hard, hidden, soft: RANK[grade] > RANK[strong] && lines.some((l) => l.creatures.length) };
 }
 
 const better = (a, b) => (RANK[a.grade] - RANK[b.grade]) || (a.hidden - b.hidden);
@@ -413,9 +419,9 @@ export function assessCover(attacker, target, world, { mode = "ranged" } = {}) {
     }
   }
 
-  if (!best) best = { grade: "none", hidden: 0, soft: false, point: null, square: null, lines: [] };
+  if (!best) best = { grade: "none", hard: "none", hidden: 0, soft: false, point: null, square: null, lines: [] };
   const grade = lineOfEffect ? best.grade : "total";
-  return { ...best, grade, ac: AC[grade], exposure: 1 - best.hidden, lineOfEffect, mode };
+  return { ...best, grade, hard: lineOfEffect ? best.hard : "total", ac: AC[grade], exposure: 1 - best.hidden, lineOfEffect, mode };
 }
 
 /**

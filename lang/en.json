@@ -5,6 +5,18 @@
     }
   },
   "PF1CS": {
+    "Icons": {
+      "cover": {
+        "partial": "Partial cover: +2 AC",
+        "cover": "Cover: +4 AC",
+        "improved": "Improved cover: +8 AC",
+        "total": "Total cover: can't be attacked"
+      },
+      "concealment": {
+        "normal": "Concealment: 20% miss chance",
+        "total": "Total concealment: 50% miss chance"
+      }
+    },
     "FloorHeight": {
       "CastShadows": {
         "Label": "Affects Sight",

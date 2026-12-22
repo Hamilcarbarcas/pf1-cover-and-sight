@@ -7,6 +7,8 @@ matching each release tag.
 
 ### Added
 
+- **Tooltips on the token icons:** point at a cover or concealment icon to see its name and effect
+  ("Partial cover: +2 AC").
 - **Tokens step onto low tiles:** a token walking over a Solid tile no higher than its Vault Height rises
   to the tile's elevation, so it shows on top of a crate instead of under it, and comes back down as it
   walks off. Setting: **Step onto low tiles**.
@@ -82,3 +84,12 @@ matching each release tag.
 - API at `game.modules.get("pf1-cover-and-sight").api`, published at `init`.
 - Moving from Astora Homebrew Mod, where these features started: settings copy over on first load,
   data stored there keeps working, and `api.migrate()` copies it for good (dry run by default).
+
+### Fixed
+
+- **Walls that give cover never give concealment.** A creature behind a low wall, or partly behind a
+  corner, had total concealment as well as cover. Only what gives no cover conceals now: darkness and
+  dim light, fog, and walls that block sight but not movement. A wall set to **Cover only** no longer
+  conceals either.
+- **Token icons no longer keep cover and concealment from partway through a move.** They are worked out
+  once the token has stopped.

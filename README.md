@@ -460,12 +460,13 @@ own senses:
 
 - **Can't perceive it at all:** total concealment. Out of sight range, in darkness without
   darkvision, invisible without see invisibility, behind a curtain, or hidden from that observer by
-  PF1 Selective Vision (Stealth).
+  PF1 Selective Vision (Stealth). Walls that give cover, and creatures in the way, don't count here:
+  they give cover, never concealment.
 - **Dim light,** seen only by light (no darkvision reaching it): concealment. Low-light vision counts
   through PF1 Lighting's own light levels. The light level is the one most of the target is in.
 - **Behind walls that hide but don't stop attacks:** concealment, when such walls hide at least half
   the target, judged with the same four lines as cover. A curtain or illusory wall (blocks sight,
-  not movement), or vegetation drawn as limited sight with Line of Effect set to None or Cover only.
+  not movement), or vegetation drawn as limited sight with Line of Effect set to None.
   Never in adjacent melee.
 - **Blindsight or tremorsense** reaching the target: no concealment from any of these, and
   invisibility doesn't count.
@@ -503,10 +504,10 @@ describe a relationship between two tokens rather than the creature itself:
 | Teal eye, low vision | Concealment |
 | Teal eye struck through, on black | Total concealment (shown only when the token is drawn at all) |
 
-Totals are drawn inverted, the color on a black square, so they stand out. They're not buffs or
+Totals are drawn inverted, the color on a black square, so they stand out. Point at an icon for its name and effect. They're not buffs or
 effects, and only you see them. Adjacent tokens use the melee rules, others the ranged ones. With
-several tokens selected, nothing is shown. The icons update a moment after anything moves or
-changes: tokens, walls and doors, lights, regions, conditions and buffs.
+several tokens selected, nothing is shown. The icons update a moment after anything changes
+(tokens, walls and doors, lights, regions, conditions and buffs), and once a moving token has stopped.
 
 **In god's eye,** when no token's vision is being drawn (the scene's token vision off, or a GM whose
 selected token doesn't become their view, as pf1-lighting's GM observer setting allows), the token
@@ -660,6 +661,10 @@ Everything is on `game.modules.get("pf1-cover-and-sight").api`. The examples bel
 // whether the target stands in one of the observer's wall umbras, and any roof hiding it.
 api.sightOverWalls.explain(canvas.tokens.controlled[0], [...game.user.targets][0]);
 
+// Ask pf1-lighting whether a token is seen, counting one seen over a low wall (its own test doesn't).
+// For perceivedAlong, pass the path's centers as a third argument: { points }.
+api.sightOverWalls.seenOverWalls([target], () => lighting.perceive(observer, target));
+
 // Why a door's icon shows or not for the selected token: both test points, each in sight, in an
 // umbra, or under a roof. Replace WALL_ID with the door wall's id.
 api.sightOverWalls.explainDoor(canvas.tokens.controlled[0], "WALL_ID");
@@ -736,6 +741,7 @@ api.tileOptions.solidWallStats();
 // otherwise), "melee", "ranged", or "reach".
 const r = api.cover.assess(canvas.tokens.controlled[0], [...game.user.targets][0], { mode: "auto" });
 r.cover.grade;          // "none" | "partial" | "cover" | "improved" | "total"
+r.cover.hard;           // the same, from the walls alone: what's left without creatures' soft cover
 r.cover.ac;             // 0, 2, 4, 8, or null for total
 r.cover.soft;           // the cover comes from a creature in the way
 r.cover.softBy;         // those creatures' token uuids
