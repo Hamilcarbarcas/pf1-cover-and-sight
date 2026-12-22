@@ -1,4 +1,6 @@
 module.zip
+# Built from packs-source/ (locally by tools/pack-tools, in CI by the release workflow).
+packs/
 *.log
 .DS_Store
 

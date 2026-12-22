@@ -32,7 +32,7 @@ const SHAPE_REFRESH_FLAGS = ["refreshPosition", "refreshRotation", "refreshSize"
 export const isSolid = (doc) => flagOf(doc, FLAG_SOLID) !== false;
 
 // A solid tile needs a height and must be a surface (§ 13.1): visible and fully opaque.
-const qualifies = (doc) => isSolid(doc) && !doc.hidden && (doc.alpha >= 1)
+export const qualifies = (doc) => isSolid(doc) && !doc.hidden && (doc.alpha >= 1)
   && Number.isFinite(doc.elevation) && (doc.elevation > 0);
 
 /** Tile id -> {ids: Set of edge ids, signature} */

@@ -7,11 +7,18 @@ matching each release tag.
 
 ### Added
 
+- **Concealed condition icon and rules page of its own:** the condition now has its own icon and a
+  rules page in the new **Cover and Sight Rules** compendium, with no other module needed. Before,
+  it showed a plain eye with no rules page unless Astora Homebrew Mod supplied them.
 - **Tooltips on the token icons:** point at a cover or concealment icon to see its name and effect
   ("Partial cover: +2 AC").
 - **Tokens step onto low tiles:** a token walking over a Solid tile no higher than its Vault Height rises
   to the tile's elevation, so it shows on top of a crate instead of under it, and comes back down as it
   walks off. Setting: **Step onto low tiles**.
+- **Tokens drawn over low tiles beside them:** a token next to, or partly over, a Solid tile no higher
+  than 75% of its height is drawn on top of it, so a 6 ft creature beside a 4 ft crate shows over the
+  crate instead of under it. Only the drawing changes. Setting: **Tokens over low tiles (% of height)**;
+  0 turns it off.
 - **Vault Height is inclusive:** a wall exactly as high as a token's Vault Height is stepped over, as the
   field says. Before, a 2 ft wall stopped a token with Vault Height 2.
 - **Wall and token heights without Wall Height:** with Wall Height not active, this module filters

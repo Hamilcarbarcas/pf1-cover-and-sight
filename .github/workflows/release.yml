@@ -27,8 +27,24 @@ jobs:
              module.json > module.json.tmp
           mv module.json.tmp module.json
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build compendium packs
+        run: |
+          npm install --no-save @foundryvtt/foundryvtt-cli@^3
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { compilePack } from "@foundryvtt/foundryvtt-cli";
+            for (const name of fs.readdirSync("packs-source")) {
+              await compilePack(`packs-source/${name}`, `packs/${name}`, { yaml: true, recursive: true, log: true });
+            }
+          '
+
       - name: Package module
-        run: zip -r module.zip module.json src/ lang/
+        run: zip -r module.zip module.json src/ lang/ icons/ packs/
 
       - name: Extract release notes from CHANGELOG
         run: |

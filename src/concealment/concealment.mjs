@@ -20,12 +20,14 @@ const normalize = (value) => (value === "normal" || value === "total" ? value : 
 /* -------------------------------------------- */
 
 const DESCRIPTION = "<p>Attacks against this creature have a miss chance: 20% (normal) or 50% (total).</p>";
+const TEXTURE = `modules/${MODULE_ID}/icons/concealed.svg`;
+const JOURNAL = `Compendium.${MODULE_ID}.rules.JournalEntry.Pf1csRulesJrnl01.JournalEntryPage.Pf1csConcealed01`;
 
 function conditionEntry() {
   return {
     name: "Concealed",
-    texture: "icons/svg/eye.svg",
-    journal: null,
+    texture: TEXTURE,
+    journal: JOURNAL,
     mechanics: { changes: [], flags: [] },
     showInAction: true,
     showInDefense: true,

@@ -34,6 +34,7 @@
 - [Tile options](#tile-options)
   - [The tile sheet](#the-tile-sheet)
   - [Which tokens fade tiles](#which-tokens-fade-tiles)
+  - [Tokens beside low tiles](#tokens-beside-low-tiles)
   - [Moving from Better Roofs](#moving-from-better-roofs)
   - [Known limits](#known-limits-2)
 - [Cover](#cover)
@@ -60,6 +61,7 @@
   - [Icons API](#icons-api)
   - [Token heights API](#token-heights-api)
   - [For other modules](#for-other-modules)
+- [Credits](#credits)
 
 ## Overview
 
@@ -346,7 +348,7 @@ Five fields on a tile's **Overhead** tab, right under **Occlusion Mode**:
 
 | Field | Does |
 | --- | --- |
-| **Solid** | On by default. The tile gets walls around its art, from the floor beneath it up to its elevation, which everything in the game treats as walls you drew: they block vision, light, sound, and movement, by height. They move, turn, resize, and change height with the tile, and vanish when it is deleted. Tokens step onto it when it is within their Vault Height ([Stepping onto tiles](#stepping-onto-tiles)). Set a crate's elevation to its height. **Uncheck it for roofs**, or the roof's overhanging edge becomes a wall that keeps tokens out of the building. |
+| **Solid** | On by default. The tile gets walls around its art, from the floor beneath it up to its elevation, which everything in the game treats as walls you drew: they block vision, light, sound, and movement, by height. They move, turn, resize, and change height with the tile, and vanish when it is deleted. Tokens step onto it when it is within their Vault Height ([Stepping onto tiles](#stepping-onto-tiles)), and are drawn over it when it is low enough beside them ([Tokens beside low tiles](#tokens-beside-low-tiles)). Set a crate's elevation to its height. **Uncheck it for roofs**, or the roof's overhanging edge becomes a wall that keeps tokens out of the building. |
 | **Reveal** | *Whole tile* (default), *Seen part*, or *Off*: how this tile shows over walls to a token whose eyes are below it. See [Raised tiles](#raised-tiles). Replaces Better Roofs' *Reveals Fog of War*, lit by real lights and never explored. |
 | **Fade When Under** | Shown for **Vision** occlusion only. From outside, the roof cuts away only where your tokens can see, as Vision normally does. Once one of your tokens is under it, the whole roof fades, so the building's whole interior shows. |
 | **Occlusion Link** | Any name. Tiles sharing it fade together when a *link source* among them fades. |
@@ -360,6 +362,20 @@ under either fades both.
 For players, only the tokens they control fade overhead tiles while they control any. With none
 controlled, every token they own does, as in Foundry. So a token left inside a building no longer
 fades the roof while you control another standing on it. The GM's tokens behave as in Foundry.
+
+### Tokens beside low tiles
+
+A token standing beside or partly over a **Solid** tile is drawn on top of it when the tile is low
+enough for the token: no more than **Tokens over low tiles** (75% by default) of the token's height
+above its feet. A 6 ft creature next to a 4 ft crate is drawn over the crate, its head showing above
+it; next to a 5 ft wall it is still drawn under the wall. Foundry would draw both over the creature,
+since it goes by elevation alone.
+
+- Only the drawing changes. The token's elevation, its sight, and the tile's walls are as before, and
+  a roof over the token still fades as usual.
+- A token on top of a crate (see [Stepping onto tiles](#stepping-onto-tiles)) is already drawn over it.
+- The token's height is its Token Height, the same one it sees from.
+- Set the setting to 0 to leave drawing order to Foundry.
 
 ### Moving from Better Roofs
 
@@ -383,6 +399,9 @@ Better Roofs' settings are not carried over; re-enter them on each tile:
 - **Editing a solid tile refreshes vision and lighting** once it is dropped, the same as moving a
   wall: a brief hitch on a heavily lit scene. Nothing happens while dragging.
 - **Walls follow the art's outline, simplified.** A small notch in the art may be smoothed over.
+- **Tokens over low tiles goes by the tile's bounding box.** A token near a tile with an irregular
+  outline can be drawn over it without touching its art; nothing looks different, but it is also drawn
+  over anything lower than that tile's top in the same spot, such as another token flying below it.
 - **Occlusion links need libWrapper.** Without it links do nothing, with a line in the console
   saying so; the other options still work.
 
@@ -452,6 +471,7 @@ A **Concealed** condition, normal (20% miss chance) or total (50%).
   attacker who perceives them anyway: see invisibility, blindsight, tremorsense (see below).
 - **A buff** that grants Concealed is normal unless the buff has the boolean flag `totalConcealment`
   (Advanced tab → Boolean Flags).
+- **Its rules page** is in this module's **Cover and Sight Rules** compendium.
 
 ### Concealment from the scene
 
@@ -613,6 +633,7 @@ edited. An actor whose height can't be worked out keeps whatever its tokens had.
 | **Minimum height to see** | 0 | Ground behind a low wall shows once a token can see this high (ft) above it. 0 means the ground itself must be in sight. |
 | **Floor height** | On | Off stops tokens following floors. Regions keep their behavior and pick it up again when it is turned back on. |
 | **Step onto low tiles** | On | Tokens step up onto Solid tiles within their Vault Height, and back down. Needs *Floor height* on. |
+| **Tokens over low tiles (% of height)** | 75 | A token is drawn above a Solid tile it overlaps when the tile's top is no more than this share of the token's height above its feet. 0: off. |
 | **Tile hover fade** | On | Off stops overhead tiles fading when the pointer rests on them. |
 | **Automatic partial cover** | On | Cover hiding 20% up to half of the target gives +2 AC. Off: +4. |
 | **Automatic improved cover** | On | Cover hiding 90% or more of the target, with line of effect left (an arrow slit), gives +8 AC. Off: +4. |
@@ -732,6 +753,9 @@ api.tileOptions.explain();
 // Every solid tile's walls: tile id, wall count, bottom and top; and how often they were rebuilt.
 api.tileOptions.solidWalls();
 api.tileOptions.solidWallStats();
+
+// Tokens drawn above their feet over a low Solid tile: feet, height, drawn elevation, and the tile.
+api.tileOptions.drawOrder();
 ```
 
 ### Cover API
@@ -857,3 +881,8 @@ api.isRoof(tileDocument);               // Restricts Light, fully opaque, not hi
 ```
 
 Floor changes are announced on the `pf1-cover-and-sight.floorHeightChanged` hook.
+
+## Credits
+
+The Concealed condition's icon is *Dodging* by Lorc, from [game-icons.net](https://game-icons.net),
+licensed [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

@@ -4,14 +4,16 @@
 // Occlusion links (linked tiles fade together), a world switch for core's
 // hover fade, mixed occlusion (a Vision-mode tile that fades whole while a
 // token is under it), solid tiles (walls that belong to a tile, in
-// solid-walls.mjs), and player occluders (a player's controlled tokens
-// alone fade tiles while any are controlled). The rest of Better Roofs (its fog reveal) becomes
+// solid-walls.mjs), tokens drawn over low solid tiles (draw-order.mjs), and
+// player occluders (a player's controlled tokens alone fade tiles while any
+// are controlled). The rest of Better Roofs (its fog reveal) becomes
 // sight-over-walls' tile reveal.
 //
 // Design: DESIGN-sight-over-walls.md § 13.7. As built: DESIGN-tile-options.md.
 // ===========================================================================
 
 import { registerSolidWalls, isSolid, FLAG_SOLID, listSolidWalls, solidWallStats } from "./solid-walls.mjs";
+import { registerDrawOrder, explainDrawOrder } from "./draw-order.mjs";
 import { FLAG_REVEAL, REVEAL_MODES, revealModeOf } from "../sight-over-walls/reveals.mjs";
 
 import { MODULE_ID, flagOf as storedFlag } from "../const.mjs";
@@ -287,6 +289,7 @@ Hooks.once("init", () => {
   }
 
   registerSolidWalls();
+  registerDrawOrder();
   Hooks.on("refreshTile", onRefreshTile);
   Hooks.on("updateTile", onUpdateTile);
   Hooks.on("renderTileConfig", onRenderTileConfig);
@@ -313,4 +316,6 @@ export const tileOptionsApi = {
   solidWalls: () => listSolidWalls(),
   /** Solid-wall rebuilds, perception updates they caused, the last batch, tiles and edges held. */
   solidWallStats: () => solidWallStats(),
+  /** Tokens drawn above their feet over low Solid tiles: feet, height, draw elevation, lifting tile. */
+  drawOrder: () => explainDrawOrder(),
 };

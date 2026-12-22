@@ -24,6 +24,10 @@
       }
     },
     "Settings": {
+      "TokenOverLowTiles": {
+        "Name": "Tokens over low tiles (% of height)",
+        "Hint": "A token is drawn above a Solid tile it overlaps when the tile's top is no more than this share of the token's height above its feet. 0: off."
+      },
       "PartialCover": {
         "Name": "Automatic partial cover",
         "Hint": "Cover hiding 20% up to half of the target gives +2 AC. Off: +4."

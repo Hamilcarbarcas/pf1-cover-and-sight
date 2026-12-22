@@ -60,12 +60,20 @@ await test("registers concealed, lets a module change its entry, and unions invi
   assert.deepEqual(registry.map.get("invisible")._source.statuses, ["x", "concealed"]);
 });
 
-await test("without a journal, the entry carries none", () => {
+await test("by default, the entry carries this module's icon and rules page", () => {
   const registry = stubRegistry();
   hooks[concealment.CONDITION_HOOK] = [];
   hooks.pf1RegisterConditions.forEach((fn) => fn(registry));
+  assert.equal(registry.registered.concealed.texture, "modules/pf1-cover-and-sight/icons/concealed.svg");
+  assert.equal(registry.registered.concealed.journal,
+    "Compendium.pf1-cover-and-sight.rules.JournalEntry.Pf1csRulesJrnl01.JournalEntryPage.Pf1csConcealed01");
+});
+
+await test("a module that clears the journal leaves the entry without one", () => {
+  const registry = stubRegistry();
+  hooks[concealment.CONDITION_HOOK] = [(entry) => { entry.journal = null; }];
+  hooks.pf1RegisterConditions.forEach((fn) => fn(registry));
   assert.equal("journal" in registry.registered.concealed, false);
-  assert.equal(registry.registered.concealed.texture, "icons/svg/eye.svg");
 });
 
 /* ---- variants --------------------------------------------------------------- */
