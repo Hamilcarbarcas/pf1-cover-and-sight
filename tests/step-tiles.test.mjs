@@ -57,14 +57,21 @@ const region = (i0, i1, top) => {
 };
 
 /** Move a token along the row; returns its [square, elevation] stops, or "unchanged". */
-function move(from, to, { elevation = 0, vault = 2, waypoint = {}, waypoints } = {}) {
+function move(from, to, { elevation = 0, vault = 2, waypoint = {}, waypoints, level, plain } = {}) {
   const doc = {
     id: "t", name: "t", parent: scene, rendered: false, movementAction: "walk",
-    _source: { x: from * S, y: 0, elevation, width: 1, height: 1, shape: 4 },
+    _source: { x: from * S, y: 0, elevation, width: 1, height: 1, depth: 1, shape: 4, level },
     flags: { "pf1-cover-and-sight": { vaultHeight: vault }, "wall-height": { tokenHeight: 5.7 } },
     getCenterPoint: (d) => ({ x: d.x + (S / 2), y: d.y + (S / 2) }),
   };
   doc.elevation = elevation;
+  // `plain`: an update with no waypoints (a macro), whose changes core would infer a waypoint from.
+  if (plain) {
+    const options = {};
+    preUpdate.call(doc, () => {}, { x: to * S, ...plain }, options, "u");
+    move.last = options.movement?.t?.waypoints;
+    return move.last ? move.last.map((w) => [w.x / S, w.elevation]) : "unchanged";
+  }
   const options = { movement: { t: { waypoints: waypoints ?? [{ x: to * S, y: 0, ...waypoint }] } } };
   const before = options.movement.t.waypoints;
   preUpdate.call(doc, () => {}, {}, options, "u");
@@ -146,5 +153,47 @@ test("the setting off: tiles are ignored, regions still work", () => {
   assert.equal(move(0, 2).at(-1)[1], 5);
   settings.stepOntoTiles.onChange(true);
 });
+
+/* Levels (v14): floors are per level, and a level's base is the ground outside them. */
+const LEVELS = { g: { id: "g", elevation: { base: 0 } }, u: { id: "u", elevation: { base: 10 } } };
+const onLevels = (fn) => () => {
+  scene.levels = { get: (id) => LEVELS[id] };
+  try {
+    fn();
+  } finally {
+    delete scene.levels;
+  }
+};
+const regionOn = (i0, i1, top, levels, bottom = 0) => {
+  region(i0, i1, top);
+  const r = scene.regions.at(-1);
+  r.elevation.bottom = bottom;
+  r.includedInLevel = (level) => levels.includes(level.id ?? level);
+  hooks.updateRegion.forEach((fn) => fn());
+};
+
+test("levels: a floor on another level is no floor here", onLevels(() => {
+  regionOn(2, 3, 5, ["u"]);
+  assert.equal(move(0, 2, { level: "g" }), "unchanged");
+  regionOn(2, 3, 5, ["g"]);
+  assert.equal(move(0, 2, { level: "g" }).at(-1)[1], 5);
+}));
+test("levels: off a floor on an upper level, the ground is that level's base", onLevels(() => {
+  regionOn(0, 2, 14, ["u"], 10);
+  assert.equal(move(1, 4, { level: "u", elevation: 14 }).at(-1)[1], 10);
+}));
+test("levels: a step onto another level is left as the user made it", onLevels(() => {
+  regionOn(2, 3, 5, ["g"]);
+  assert.equal(move(0, 2, { level: "g", waypoint: { level: "u" } }), "unchanged");
+}));
+test("a plain update (no waypoints) follows floors and keeps its depth and level", onLevels(() => {
+  regionOn(2, 3, 5, ["g"]);
+  assert.equal(move(0, 2, { level: "g", plain: {} }).at(-1)[1], 5);
+  const last = move.last.at(-1);
+  assert.equal(last.depth, 1);
+  assert.equal(last.level, "g");
+  move(0, 2, { level: "g", plain: { depth: 2 } });
+  assert.equal(move.last.at(-1).depth, 2);
+}));
 
 console.log(`\n${passed} passed`);

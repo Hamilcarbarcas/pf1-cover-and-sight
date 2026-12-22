@@ -3,7 +3,7 @@
 // and a tag on the card. Warns and lets the GM override; never blocks.
 
 import { MODULE_ID } from "../const.mjs";
-import { assess } from "../cover/cover.mjs";
+import { assess, sameLevel } from "../cover/cover.mjs";
 import { AC } from "../cover/geometry.mjs";
 import { loc } from "../concealment/concealment.mjs";
 
@@ -32,7 +32,8 @@ const tokenOf = (t) => t?.object ?? t ?? null;
 function actorHasFlag(actor, flag, namePattern) {
   if (!actor) return false;
   if (actor.itemFlags?.boolean?.[flag]) return true;
-  return actor.items?.some((i) => (i.isActive ?? true) && (i.hasItemBooleanFlag?.(flag)
+  // PF1 v12 lists contained items in actor.items; an item in a bag grants nothing.
+  return actor.items?.some((i) => !i.inContainer && (i.isActive ?? true) && (i.hasItemBooleanFlag?.(flag)
     || (namePattern && i.type === "feat" && namePattern.test(i.name?.trim() ?? "")))) ?? false;
 }
 
@@ -60,9 +61,13 @@ function modeFor(action) {
   return "ranged";
 }
 
+/**
+ * The use's targets, else the user's. `shared.targets` is a Set, filled only when PF1 runs `getTargets`
+ * (it skips that on a client with no scene, such as a tablet).
+ */
 function targetsOf(actionUse) {
-  const shared = actionUse.shared?.targets;
-  const list = Array.isArray(shared) && shared.length ? shared : [...(game.user?.targets ?? [])];
+  const shared = [...(actionUse.shared?.targets ?? [])];
+  const list = shared.length ? shared : [...(game.user?.targets ?? [])];
   return list.map(tokenOf).filter(Boolean);
 }
 
@@ -138,6 +143,11 @@ export function defaultsFor(actionUse, { targets: given } = {}) {
   let concealment = "none";
   const reasons = [];
   for (const target of targets) {
+    // Cover between levels is not modeled yet (v14-migration plan, CS-7).
+    if (canvas?.ready && attacker && !sameLevel(attacker, target)) {
+      reasons.push(`${target.name}: ${loc("PF1CS.Dialog.OtherLevel", null, "on another level, not assessed")}`);
+      continue;
+    }
     const result = assessFor(attacker, target, mode, actionUse);
     const c = result?.cover?.grade ?? "none";
     const k = result?.concealment?.grade ?? "none";
@@ -183,11 +193,10 @@ function select(name, choices, value, auto, labelOf, onChange) {
 const coverLabel = (g) => loc(`PF1CS.Dialog.Cover.${g}`, null, { none: "None", partial: "Partial (+2)", cover: "Cover (+4)", improved: "Improved (+8)", total: "Total" }[g]);
 const concealmentLabel = (g) => loc(`PF1CS.Dialog.Concealment.${g}`, null, { none: "None", normal: "Concealment (20%)", total: "Total (50%)" }[g]);
 
-function onRender(dialog, html) {
-  const root = html instanceof HTMLElement ? html : html?.[0];
-  const form = root?.matches?.("form") ? root : root?.querySelector("form");
+/** ActionDialog's element is the form. Its `main` part re-renders on each change; the group is redrawn with it. */
+function onRender(dialog, form, context, options) {
   const actionUse = dialog.actionUse;
-  if (!form || !actionUse?.action?.hasAttack) return;
+  if (!actionUse?.action?.hasAttack || !options.parts.includes("main")) return;
   form.querySelector(`.${GROUP_CLASS}`)?.remove();
 
   const state = (dialog[STATE] ??= { cover: null, concealment: null, defaults: null, key: null });
@@ -229,9 +238,9 @@ function onRender(dialog, html) {
     group.append(hint);
   }
 
-  const anchor = form.querySelector(".astora-co-group") ?? form.querySelector(".form-group.flags") ?? form.querySelector(".form-group");
+  const anchor = form.querySelector(".astora-co-group") ?? form.querySelector(".flag-groups");
   if (anchor) anchor.after(group);
-  else form.prepend(group);
+  else (form.querySelector('[data-application-part="main"]') ?? form).prepend(group);
   dialog.setPosition({ height: "auto" });
 }
 
@@ -253,7 +262,7 @@ function finalize(actionUse) {
   if (!actionUse.action?.hasAttack || !shared) return;
   const changed = shared[DIALOG_KEY] ?? {};
   const picked = pickedTargets(actionUse);
-  const targets = picked ?? (shared.targets ?? []).map(tokenOf).filter(Boolean);
+  const targets = picked ?? targetsOf(actionUse);
   const defaults = picked && !picked.length
     ? { cover: "none", concealment: "none", reasons: [] }
     : defaultsFor(actionUse, { targets });
@@ -278,14 +287,14 @@ function finalize(actionUse) {
   }
 }
 
-async function getTargetsWrapper(wrapped, ...args) {
-  const result = await wrapped(...args);
+/** PF1 calls this once the targets are final, before any roll (`ActionUse#process`). */
+async function generateChatAttacksWrapper(wrapped, ...args) {
   try {
     finalize(this);
   } catch (err) {
     console.error(`${MODULE_ID} | attack dialog: could not apply cover`, err);
   }
-  return result;
+  return wrapped(...args);
 }
 
 /** C8: attacking through total cover asks first; the GM can still go ahead. */
@@ -303,14 +312,22 @@ async function confirmTotalCover(actionUse) {
   return result === "go";
 }
 
-async function createAttackDialogWrapper(wrapped, ...args) {
-  const form = await wrapped(...args);
-  if (!form || form[FORM_COVER] !== "total") return form;
+/** The cover the dialog closed on: the player's choice, else the computed one. Null without the dialog. */
+function dialogCover(actionUse) {
+  const state = actionUse.shared?.[DIALOG_KEY];
+  if (!state || MANEUVERS.has(actionUse.action?.actionType)) return null;
+  return state.cover ?? state.defaults?.cover ?? null;
+}
+
+/** `promptUse` resolves false when the dialog is canceled; a canceled confirm cancels the same way. */
+async function promptUseWrapper(wrapped, ...args) {
+  const result = await wrapped(...args);
+  if ((result === false) || (dialogCover(this) !== "total")) return result;
   try {
-    return (await confirmTotalCover(this)) ? form : null;
+    return (await confirmTotalCover(this)) ? result : false;
   } catch (err) {
     console.error(`${MODULE_ID} | attack dialog: the total cover confirm failed; proceeding`, err);
-    return form;
+    return result;
   }
 }
 
@@ -335,14 +352,15 @@ function onPreDisplay(actionUse) {
 /*  Registration                                */
 /* -------------------------------------------- */
 
-Hooks.on("renderAttackDialog", (dialog, html) => {
+Hooks.on("renderActionDialog", (dialog, form, context, options) => {
   try {
-    onRender(dialog, html);
+    onRender(dialog, form, context, options);
   } catch (err) {
     console.error(`${MODULE_ID} | attack dialog: drawing cover and concealment failed`, err);
   }
 });
-Hooks.on("pf1PreDisplayActionUse", (actionUse) => {
+// Returns nothing: false would cancel the card.
+Hooks.on("pf1.action.message.configure", (actionUse) => {
   try {
     onPreDisplay(actionUse);
   } catch (err) {
@@ -354,7 +372,7 @@ Hooks.once("setup", () => {
     console.error(`${MODULE_ID} | attack dialog: libWrapper not active; no cover penalty or total cover confirm.`);
     return;
   }
-  libWrapper.register(MODULE_ID, "pf1.actionUse.ActionUse.prototype.getTargets", getTargetsWrapper, "WRAPPER");
-  libWrapper.register(MODULE_ID, "pf1.actionUse.ActionUse.prototype.createAttackDialog", createAttackDialogWrapper, "WRAPPER");
+  libWrapper.register(MODULE_ID, "pf1.components.ActionUse.prototype.generateChatAttacks", generateChatAttacksWrapper, "WRAPPER");
+  libWrapper.register(MODULE_ID, "pf1.components.ActionUse.prototype.promptUse", promptUseWrapper, "WRAPPER");
 });
 

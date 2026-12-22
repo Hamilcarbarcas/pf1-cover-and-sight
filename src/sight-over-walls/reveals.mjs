@@ -299,14 +299,17 @@ function openedReason(tile) {
   if (mesh.occluded || mask.occluded.has(mesh)) return "faded (occluded)";
   const hover = mesh._hoverFadeState;
   if (hover && (hover.hovered || (hover.occlusion > 0))) return "hovered";
+  // A union of mode bits (`primary-occludable-object.mjs`); Vision and Radial cut per pixel.
   const M = CONST.OCCLUSION_MODES;
   const mode = mesh.occlusionMode;
-  if ((mode !== M.RADIAL) && (mode !== M.VISION)) return null;
+  const radial = !!(mode & M.RADIAL);
+  const vision = !!(mode & M.VISION);
+  if (!radial && !vision) return null;
   const box = tile.bounds;
   for (const token of canvas.tokens._getOccludableTokens()) {
     // § 12.15: a token occludes by its eye, which the occlusion pass now reads as its elevation.
     if (Math.max(eyeOf(token) ?? 0, token.document.elevation) >= tile.document.elevation) continue;
-    if ((mode === M.VISION) && token.vision?.active) continue;
+    if (!radial && token.vision?.active) continue;
     const r = Math.max(token.externalRadius, token.getLightRadius(token.document.occludable.radius));
     const c = token.center;
     if (new PIXI.Rectangle(c.x - r, c.y - r, 2 * r, 2 * r).intersects(box)) {
@@ -373,12 +376,12 @@ function artSeen(los, origin, shape) {
  * top above the eye. `hidersFor` filters them per tile by span and plane height.
  */
 function candidateEdges(visionSource, eye, helpers) {
-  const { includesEdge, edgeBounds } = helpers;
+  const { includesEdge, edgeBounds, sweepConfig } = helpers;
   const origin = visionSource.origin;
-  const config = visionSource.los?.config;
-  if (!config?.edgeTypes) return null;
+  const config = sweepConfig(visionSource.los);
+  if (!config) return null;
   const out = [];
-  for (const edge of canvas.edges.values()) {
+  for (const edge of (visionSource.los.level?.edges ?? canvas.edges).values()) {
     if ((edge.type === "outerBounds") || (edge.type === "innerBounds")) continue;
     if (!includesEdge(edge, origin, config.edgeTypes, config)) continue;
     const { bottom, top } = edgeBounds(edge);

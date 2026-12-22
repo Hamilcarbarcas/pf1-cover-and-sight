@@ -18,7 +18,7 @@ class BooleanField {
   }
 }
 globalThis.foundry = { utils: {}, data: { regionBehaviors: { RegionBehaviorType: class {} }, fields: { BooleanField } } };
-globalThis.CONST = { WALL_SENSE_TYPES: { NONE: 0, LIMITED: 10, NORMAL: 20 }, WALL_DIRECTIONS: { BOTH: 0, LEFT: 1, RIGHT: 2 } };
+globalThis.CONST = { EDGE_SENSE_TYPES: { NONE: 0, LIMITED: 10, NORMAL: 20 }, EDGE_DIRECTIONS: { BOTH: 0, LEFT: 1, RIGHT: 2 } };
 globalThis.CONFIG = { specialStatusEffects: { DEFEATED: "dead" }, RegionBehavior: { dataModels: {}, typeIcons: {} } };
 class Rect {
   constructor(x, y, w, h) {
@@ -32,9 +32,12 @@ globalThis.PIXI = { Rectangle: Rect };
 
 const settings = {};
 let perceiveResult = null;
+let pastCoverResult = null; // the answer with cover walls out of the way, if it differs
+const perceive = (_from, targets) => targets.map((observed) => (
+  { observed, ...((askedAbout(observed, observed.center) === "pastCover" && pastCoverResult) || perceiveResult) }));
 let verdictKind = null;
 const modules = {
-  "pf1-lighting": { active: true, api: { TIER: { DIM: 2 }, perceive: () => perceiveResult } },
+  "pf1-lighting": { active: true, api: { TIER: { DIM: 2 }, perceive } },
   "pf1-selective-vision": { active: true, api: { verdict: () => (verdictKind ? { kind: verdictKind } : null) } },
 };
 globalThis.game = {
@@ -52,13 +55,15 @@ globalThis.canvas = {
   scene: { id: "scene", regions: [] },
 };
 
-const { sceneConcealment } = await import(new URL("../src/concealment/sources.mjs", import.meta.url));
+const { sceneConcealment, primePerception, clearPerception } = await import(new URL("../src/concealment/sources.mjs", import.meta.url));
+const { askedAbout } = await import(new URL("../src/sight-over-walls/over-walls.mjs", import.meta.url));
 hooks.init?.forEach((fn) => fn());
 
 const token = (id, i, j, { sight = true } = {}) => ({
   id, name: id,
   document: { elevation: 0, width: 1, height: 1, sight: { enabled: sight } },
   bounds: new Rect(i * S, j * S, S, S),
+  center: { x: (i + 0.5) * S, y: (j + 0.5) * S },
   actor: { system: { traits: { size: { value: 4 } } }, statuses: new Set() },
 });
 const curtain = (x, { sight = 20, move = 0, flags = {} } = {}) => edges.push({
@@ -71,6 +76,7 @@ let passed = 0;
 async function test(name, fn) {
   edges.length = 0;
   perceiveResult = null;
+  pastCoverResult = null;
   verdictKind = null;
   await fn();
   passed++;
@@ -88,6 +94,19 @@ await test("seen in normal light, nothing in the way: no concealment, invisibili
 await test("not perceived at all: total", () => {
   perceiveResult = { visible: false, reasons: [], tier: 1 };
   assert.deepEqual(sceneConcealment(A, T), { variant: "total", seen: false });
+});
+
+await test("out of sight only behind a wall that gives cover: judged by its light, not total; alone or in a batch", () => {
+  perceiveResult = { visible: false, reasons: [], tier: null };
+  pastCoverResult = seen(["lightPerception"], 3);
+  assert.deepEqual(sceneConcealment(A, T), { variant: null, seen: true });
+  pastCoverResult = seen(["lightPerception"], 2);
+  assert.equal(sceneConcealment(A, T).variant, "normal");
+  primePerception(A, [T]);
+  pastCoverResult = null;
+  assert.equal(sceneConcealment(A, T).variant, "normal", "from the batch");
+  clearPerception();
+  assert.equal(askedAbout(T, T.center), null, "only while asking");
 });
 
 await test("a selective-vision deny: total, whatever the light", () => {
@@ -119,6 +138,12 @@ await test("a curtain (blocks sight, not movement) between: normal", () => {
 
 await test("a wall that blocks movement doesn't conceal (it's cover)", () => {
   curtain(3, { move: 20 });
+  perceiveResult = seen(["lightPerception"]);
+  assert.equal(sceneConcealment(A, T).variant, null);
+});
+
+await test("a wall that gives cover only (bars, set by hand) doesn't conceal either", () => {
+  curtain(3, { flags: { "pf1-cover-and-sight": { lineOfEffect: "cover" } } });
   perceiveResult = seen(["lightPerception"]);
   assert.equal(sceneConcealment(A, T).variant, null);
 });

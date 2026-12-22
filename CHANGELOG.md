@@ -7,6 +7,52 @@ matching each release tag.
 
 ### Added
 
+- **Tooltips on the token icons:** point at a cover or concealment icon to see its name and effect
+  ("Partial cover: +2 AC").
+
+### Changed
+
+- **Foundry v14 and PF1 v12.** This version needs Foundry v14 and Pathfinder 1e v12.0; Foundry v13
+  stays on the earlier line.
+- **This module is the height engine.** Wall Height has no v14 version, so this module always filters
+  sight, light, darkness, sound and movement by wall height, from the data Wall Height stored. Wall
+  Height is listed as a conflict. Its token height settings are copied into this module's the first
+  time a GM loads the world, and the height settings are always shown.
+- **Tokens are seen at their eye height**, so short-range senses measure eye to eye, and a door with a
+  bottom is drawn at that height.
+- **Scene levels:** Floor Height regions count only on their levels, and off every floor the ground is
+  the bottom of the token's level. Solid tiles get walls on each level they are on, from that level's
+  floor. Roofs, raised tiles and sight over walls work within the viewed level. Cover is not worked
+  out across levels; the attack dialog names such a target.
+- **Fade When Under is now core's Fade and Vision occlusion modes together.** `api.migrate({ dryRun: false })`
+  converts tiles that had it and removes the old flag.
+- **Which tokens fade roofs for players:** controlled tokens, else owned tokens that are not hidden.
+  Foundry v14's own default for players is every token in view.
+- **`api.heights`:** `provider()` is always `"pf1-cover-and-sight"`; `active(scene)` and
+  `ownerOf(edge)` are added. `api.floorAt` and `api.floorRegions` take a level.
+
+### Removed
+
+- `token.losHeight` and any `WallHeight` stand-in. Read `api.heights.eyeOf`, `wallBounds`,
+  `edgeBounds` and `ownerOf` instead.
+- The **Fade When Under** tile field (see Changed).
+- The lighting eye-height rule for selected tokens without vision: it was a workaround for Wall
+  Height, and lights now always use their own height.
+
+### Fixed
+
+- **Walls that give cover never give concealment.** A creature behind a low wall, or partly behind a
+  corner, had total concealment as well as cover. Only what gives no cover conceals now: darkness and
+  dim light, fog, and walls that block sight but not movement. A wall set to **Cover only** no longer
+  conceals either.
+- **Token icons no longer keep cover and concealment from partway through a move.** They are worked out
+  once the token has stopped.
+- Cover and concealment icons showed as empty boxes on Foundry v14.
+- `api.heights.setVisionHeight` and `setVaultHeight` given an Actor set its prototype token, as
+  documented.
+
+### Added
+
 - **Tokens step onto low tiles:** a token walking over a Solid tile no higher than its Vault Height rises
   to the tile's elevation, so it shows on top of a crate instead of under it, and comes back down as it
   walks off. Setting: **Step onto low tiles**.

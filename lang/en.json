@@ -5,6 +5,18 @@
     }
   },
   "PF1CS": {
+    "Icons": {
+      "cover": {
+        "partial": "Partial cover: +2 AC",
+        "cover": "Cover: +4 AC",
+        "improved": "Improved cover: +8 AC",
+        "total": "Total cover: can't be attacked"
+      },
+      "concealment": {
+        "normal": "Concealment: 20% miss chance",
+        "total": "Total concealment: 50% miss chance"
+      }
+    },
     "FloorHeight": {
       "CastShadows": {
         "Label": "Affects Sight",
@@ -76,6 +88,7 @@
       "ConcealmentLabel": "Concealment",
       "Auto": "(auto)",
       "NoTarget": "No target: total concealment",
+      "OtherLevel": "on another level, not assessed",
       "IgnoreCover": "Improved Precise Shot: cover ignored",
       "IgnoreConcealment": "Improved Precise Shot: concealment ignored",
       "IgnoreMissChance": "Seeking: miss chance ignored",

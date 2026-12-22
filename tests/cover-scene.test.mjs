@@ -17,7 +17,7 @@ class BooleanField {
   }
 }
 globalThis.foundry = { utils: {}, data: { regionBehaviors: { RegionBehaviorType: class {} }, fields: { BooleanField } } };
-globalThis.CONST = { WALL_SENSE_TYPES: { NONE: 0, LIMITED: 10, NORMAL: 20 }, WALL_DIRECTIONS: { BOTH: 0, LEFT: 1, RIGHT: 2 } };
+globalThis.CONST = { EDGE_SENSE_TYPES: { NONE: 0, LIMITED: 10, NORMAL: 20 }, EDGE_DIRECTIONS: { BOTH: 0, LEFT: 1, RIGHT: 2 } };
 globalThis.CONFIG = { specialStatusEffects: { DEFEATED: "dead" }, RegionBehavior: { dataModels: {}, typeIcons: {} } };
 const settings = {};
 globalThis.game = {
@@ -48,11 +48,11 @@ globalThis.canvas = {
 const cover = await import(new URL("../src/cover/cover.mjs", import.meta.url));
 hooks.init.forEach((fn) => fn());
 
-function token(id, i, j, { size = 4, statuses = [], elevation = 0 } = {}) {
+function token(id, i, j, { size = 4, statuses = [], elevation = 0, level = "ground" } = {}) {
   const t = {
     id, name: id,
     // Token Height as token height automation sets it for a 6 ft Medium creature (6 × 0.95).
-    document: { elevation, width: 1, height: 1, flags: { "wall-height": { tokenHeight: 5.7 } } },
+    document: { elevation, width: 1, height: 1, level, flags: { "wall-height": { tokenHeight: 5.7 } } },
     bounds: new Rect(i * S, j * S, S, S),
     actor: { system: { traits: { size: { value: size } } }, statuses: new Set(statuses) },
   };
@@ -63,7 +63,8 @@ function token(id, i, j, { size = 4, statuses = [], elevation = 0 } = {}) {
 function edge(id, x0, y0, x1, y1, { move = 20, flags = {} } = {}) {
   const e = {
     id, type: "wall", a: { x: x0 * S, y: y0 * S }, b: { x: x1 * S, y: y1 * S }, move, direction: 0,
-    object: { document: { flags } }, orientPoint: () => 0,
+    // On v14 an edge's object is the WallDocument itself.
+    object: { flags }, orientPoint: () => 0,
   };
   edges.push(e);
   return e;
@@ -123,7 +124,7 @@ await test("the Line of Effect override: Cover only, None", () => {
   const t = token("T", 6, 2);
   edge("bars", 3, -5, 3, 10, { flags: { "pf1-cover-and-sight": { lineOfEffect: "cover" } } });
   assert.equal(cover.assess(a, t).cover.grade, "cover");
-  edges[0].object.document.flags["pf1-cover-and-sight"].lineOfEffect = "none";
+  edges[0].object.flags["pf1-cover-and-sight"].lineOfEffect = "none";
   assert.equal(cover.assess(a, t).cover.grade, "none");
 });
 
@@ -137,6 +138,20 @@ await test("a token in between gives soft cover; a dead Medium one doesn't, by d
   assert.deepEqual(r.cover.softBy, ["Scene.s.Token.B"]);
   b.actor.statuses.add("dead");
   assert.equal(cover.assess(a, t).cover.grade, "none");
+});
+
+await test("levels: a creature on another level gives no soft cover; cover across levels is not assessed", () => {
+  canvas.level = { id: "ground", elevation: { base: 0 } };
+  try {
+    const a = token("A", 0, 2);
+    const t = token("T", 6, 2);
+    token("B", 3, 2, { level: "upper" });
+    assert.equal(cover.assess(a, t).cover.grade, "none");
+    const up = token("U", 6, 4, { level: "upper" });
+    assert.equal(cover.assess(a, up), null);
+  } finally {
+    delete canvas.level;
+  }
 });
 
 await test("an excluded creature (a rider's mount) gives no soft cover to that pair only", () => {

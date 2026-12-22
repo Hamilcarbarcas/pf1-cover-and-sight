@@ -89,6 +89,9 @@ export function excludedBetween(from, to) {
 /*  assess                                      */
 /* -------------------------------------------- */
 
+/** Whether two tokens stand on the same level of their scene. */
+export const sameLevel = (a, b) => (a?.document?.level ?? a?.level) === (b?.document?.level ?? b?.level);
+
 /**
  * Cover (and, for now, concealment as `concealmentAgainst` sees it) of `to` against `from`.
  * @param {Token|TokenDocument} from  the attacker or viewer
@@ -101,6 +104,8 @@ export function assess(from, to, { mode = "auto", concealment = true } = {}) {
   const attacker = bodyOf(from);
   const target = bodyOf(to);
   if (!attacker || !target || attacker.id === target.id) return null;
+  // Cover between levels is not modeled yet (v14-migration plan, CS-7); the attack dialog says so.
+  if (!sameLevel(attacker.token, target.token)) return null;
   const pxPerFt = canvas.dimensions.distancePixels;
   const isAdjacent = adjacent(attacker, target, { pxPerFt }, canvas.dimensions.distance);
   let rules = mode;
@@ -191,9 +196,8 @@ export function explain(from, to, options) {
 /*  Wall Config                                 */
 /* -------------------------------------------- */
 
-function onRenderWallConfig(app, html) {
-  const root = html instanceof HTMLElement ? html : html?.[0];
-  if (!root || root.querySelector(`[name="flags.${MODULE_ID}.${LOE_FLAG}"]`)) return;
+function onRenderWallConfig(app, root) {
+  if (root.querySelector(`[name="flags.${MODULE_ID}.${LOE_FLAG}"]`)) return;
   const anchor = root.querySelector('[name="move"]')?.closest(".form-group");
   if (!anchor) return;
   const current = app.document?.flags?.[MODULE_ID]?.[LOE_FLAG] ?? "auto";
@@ -218,7 +222,7 @@ function onRenderWallConfig(app, html) {
   fields.append(select);
   group.append(label, fields, hint);
   anchor.after(group);
-  app.setPosition?.({ height: "auto" });
+  app.setPosition({ height: "auto" });
 }
 
 /* -------------------------------------------- */

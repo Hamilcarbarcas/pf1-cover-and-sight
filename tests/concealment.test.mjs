@@ -53,7 +53,7 @@ await test("registers concealed, lets a module change its entry, and unions invi
   const registry = stubRegistry();
   const off = (entry) => Object.assign(entry, { texture: "art.svg", journal: "Page.X" });
   hooks[concealment.CONDITION_HOOK] = [off];
-  hooks.pf1RegisterConditions.forEach((fn) => fn(registry));
+  hooks["pf1.register.Conditions"].forEach((fn) => fn(registry));
   assert.equal(registry.registered.concealed.namespace, "pf1-cover-and-sight");
   assert.equal(registry.registered.concealed.texture, "art.svg");
   assert.equal(registry.registered.concealed.journal, "Page.X");
@@ -63,7 +63,7 @@ await test("registers concealed, lets a module change its entry, and unions invi
 await test("without a journal, the entry carries none", () => {
   const registry = stubRegistry();
   hooks[concealment.CONDITION_HOOK] = [];
-  hooks.pf1RegisterConditions.forEach((fn) => fn(registry));
+  hooks["pf1.register.Conditions"].forEach((fn) => fn(registry));
   assert.equal("journal" in registry.registered.concealed, false);
   assert.equal(registry.registered.concealed.texture, "icons/svg/eye.svg");
 });

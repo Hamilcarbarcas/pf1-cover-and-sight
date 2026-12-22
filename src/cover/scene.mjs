@@ -1,8 +1,9 @@
 // The viewed scene as cover geometry's plain data (DESIGN.md § 3.2, § 3.3): walls near two tokens,
-// and tokens as bodies.
+// and tokens as bodies. All on the viewed level: cover between levels is not modeled yet (v14-migration
+// plan, CS-7).
 
 import { MODULE_ID } from "../const.mjs";
-import { edgeBounds, tokenHeights } from "../heights/heights.mjs";
+import { edgeBounds, ownerOf, tokenHeights } from "../heights/heights.mjs";
 import { floorRegions } from "../floor-height/floor-height.mjs";
 import { hullBetween, segmentMeetsHull } from "./geometry.mjs";
 
@@ -20,11 +21,11 @@ const MEDIUM = 4;
 /** "block", "cover", or "none" for an edge, as seen from `origin` (one-way walls). */
 export function lineOfEffectOf(edge, origin) {
   if (edge.type !== "wall") return "none";
-  const override = edge.object?.document?.flags?.[MODULE_ID]?.[LOE_FLAG];
+  const override = ownerOf(edge)?.flags?.[MODULE_ID]?.[LOE_FLAG];
   if (override === "none") return "none";
   if (override === "cover") return "cover";
   // Movement stands in for line of effect: what stops a body stops an arrow.
-  if (!(edge.move > CONST.WALL_SENSE_TYPES.NONE)) return "none";
+  if (!(edge.move > CONST.EDGE_SENSE_TYPES.NONE)) return "none";
   if (edge.direction && origin) {
     const side = edge.orientPoint(origin);
     if (side === edge.direction) return "none";
@@ -55,9 +56,9 @@ export function wallsBetween(a, b) {
 }
 
 /**
- * Walls that hide what's behind them without stopping attacks (§ 10.11): curtains, illusory walls,
- * vegetation drawn as limited sight. Sight-restricting, not blocking line of effect from `a`, and not
- * waived by a proximity threshold.
+ * Walls that hide what's behind them without giving cover (§ 10.11, § 10.25): curtains, illusory walls,
+ * vegetation drawn as limited sight. Sight-restricting, no cover from `a`, and not waived by a
+ * proximity threshold.
  */
 export function concealingWallsBetween(a, b) {
   const minX = Math.min(a.bounds.x, b.bounds.x);
@@ -69,9 +70,9 @@ export function concealingWallsBetween(a, b) {
   const hull = hullBetween(a, b);
   const out = [];
   for (const edge of canvas.edges.getEdges(rect, { includeOuterBounds: false })) {
-    if (edge.type !== "wall" || !(edge.sight > CONST.WALL_SENSE_TYPES.NONE)) continue;
+    if (edge.type !== "wall" || !(edge.sight > CONST.EDGE_SENSE_TYPES.NONE)) continue;
     if (!segmentMeetsHull(hull, edge.a, edge.b)) continue;
-    if (lineOfEffectOf(edge, origin) === "block") continue;
+    if (lineOfEffectOf(edge, origin) !== "none") continue;
     if (edge.direction && edge.orientPoint(origin) === edge.direction) continue;
     if (edge.applyThreshold?.("sight", origin)) continue;
     const { bottom, top } = edgeBounds(edge);
@@ -80,7 +81,10 @@ export function concealingWallsBetween(a, b) {
   return out;
 }
 
-/** § 10.9: every Floor Height region's outline is a wall from its bottom to its top, for cover only. */
+/**
+ * § 10.9: every Floor Height region's outline is a wall from its bottom to its top, for cover only.
+ * floorRegions gives the viewed level's.
+ */
 function floorEdges(rect, hull) {
   const out = [];
   for (const { region, top } of floorRegions(canvas.scene)) {
@@ -150,8 +154,11 @@ export function creaturesNear(a, b, excluded = null) {
   const maxX = Math.max(a.bounds.x + a.bounds.width, b.bounds.x + b.bounds.width);
   const maxY = Math.max(a.bounds.y + a.bounds.height, b.bounds.y + b.bounds.height);
   const out = [];
+  const level = canvas.level?.id;
   for (const token of canvas.tokens.placeables) {
     if (token.id === a.id || token.id === b.id || !token.actor || excluded?.has(token.id)) continue;
+    // A creature a floor up or down stands in no line on this one.
+    if (level && (token.document.level !== level)) continue;
     const r = token.bounds;
     if (r.x > maxX || r.x + r.width < minX || r.y > maxY || r.y + r.height < minY) continue;
     const body = bodyOf(token);

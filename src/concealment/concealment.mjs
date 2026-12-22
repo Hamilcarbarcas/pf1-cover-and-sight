@@ -35,7 +35,7 @@ function conditionEntry() {
 }
 
 // Fired synchronously while PF1 builds the registry inside its init.
-Hooks.on("pf1RegisterConditions", (registry) => {
+Hooks.on("pf1.register.Conditions", (registry) => {
   try {
     const entry = conditionEntry();
     Hooks.callAll(CONDITION_HOOK, entry);
@@ -195,8 +195,9 @@ export function concealmentAgainst(attacker, targets, { attackerToken } = {}) {
 /* -------------------------------------------- */
 
 export const hasBlindFight = (actor) =>
-  actor?.items?.some((i) => i.hasItemBooleanFlag?.(BLIND_FIGHT_FLAG)
-    || (i.type === "feat" && /^blind[- ]fight$/i.test(i.name?.trim() ?? ""))) ?? false;
+  // PF1 v12 lists contained items in actor.items; an item in a bag grants nothing.
+  actor?.items?.some((i) => !i.inContainer && (i.hasItemBooleanFlag?.(BLIND_FIGHT_FLAG)
+    || (i.type === "feat" && /^blind[- ]fight$/i.test(i.name?.trim() ?? "")))) ?? false;
 
 /** game.i18n when present (tests run without it), else the English fallback. */
 export function loc(key, data, fallback) {
@@ -227,7 +228,7 @@ Hooks.once("ready", () => {
     console.error(`${MODULE_ID} | concealment: lib-wrapper is required for the Concealed prompt.`);
     return;
   }
-  libWrapper.register(MODULE_ID, "pf1.documents.actor.ActorPF.prototype.setCondition", setConditionWrapper, "WRAPPER");
+  libWrapper.register(MODULE_ID, "pf1.documents.ActorPF.prototype.setCondition", setConditionWrapper, "WRAPPER");
 });
 
 /** Console and API surface (`api.concealment`). */

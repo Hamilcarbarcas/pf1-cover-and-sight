@@ -8,7 +8,9 @@ import { clearPerception, primePerception } from "../concealment/sources.mjs";
 import { concealmentAgainst } from "../concealment/concealment.mjs";
 
 const SETTING = "relativeIcons";
-const FONT = "Font Awesome 6 Pro";
+/** Core's icon font. Its name carries Font Awesome's major version, so it is read from core's CSS. */
+const iconFont = () => getComputedStyle(document.documentElement).getPropertyValue("--fa-family-classic")
+  .replace(/["']/g, "").trim() || "Font Awesome 7 Pro";
 const GLYPHS = Object.freeze({
   cover: { partial: 0xf3ed, cover: 0xf132, improved: 0xe24a, total: 0xe24b },
   concealment: { normal: 0xf2a8, total: 0xf070 },
@@ -167,6 +169,7 @@ async function recompute() {
   if (id !== run) return;
   const changed = new Set([...current.keys(), ...next.keys()].filter((key) => keyOf(current.get(key)) !== keyOf(next.get(key))));
   current = next;
+  if (changed.size) hideTip();
   for (const key of changed) canvas.tokens.get(key)?.renderFlags.set({ refreshEffects: true });
 }
 
@@ -174,6 +177,20 @@ const schedule = foundry.utils.debounce(() => {
   if (!canvas?.ready) return;
   recompute().catch((err) => console.error(`${MODULE_ID} | icons: recompute failed`, err));
 }, DEBOUNCE_MS);
+
+/**
+ * Work the icons out again once a token has stopped (DESIGN.md § 10.23). `updateToken` fires as a move
+ * starts, and core writes each frame's in-between position into the document until the animation ends:
+ * a pass during it would save cover and light from partway along the path.
+ */
+function refreshOnceStill(doc) {
+  const moving = doc.object?.movementAnimationPromise;
+  invalidate();
+  hideTip();
+  if (!moving) return schedule();
+  const again = () => refreshOnceStill(doc);
+  moving.then(again, again);
+}
 
 /* -------------------------------------------- */
 /*  Drawing                                     */
@@ -185,7 +202,7 @@ function textureFor(kind, grade) {
   let text = glyphs.get(key);
   if (!text || text.destroyed) {
     text = new PIXI.Text(String.fromCodePoint(GLYPHS[kind][grade]), {
-      fontFamily: FONT, fontWeight: "900", fontSize: 64, fill: 0xffffff,
+      fontFamily: iconFont(), fontWeight: "900", fontSize: 64, fill: 0xffffff,
     });
     text.updateText(false);
     glyphs.set(key, text);
@@ -207,8 +224,16 @@ function layerOf(token) {
 
 /**
  * § 10.15: the top-right corner, a column of squares the size core gives effect icons, filling
- * downward and then into further columns leftward.
+ * downward and then into further columns leftward. Each square's corner, from the token's own.
  */
+function squaresFor(token, count) {
+  const size = 20 * canvas.dimensions.uiScale;
+  const { width, height } = token.document.getSize();
+  const rows = Math.max(1, Math.floor((height / size) + 1e-6));
+  return Array.from({ length: count }, (_, i) => (
+    { x: width - ((Math.floor(i / rows) + 1) * size), y: (i % rows) * size, size }));
+}
+
 function drawLayer(token) {
   const icons = current.get(token.id);
   const existing = token._pf1csLayer;
@@ -222,13 +247,10 @@ function drawLayer(token) {
   layer.visible = true;
 
   const s = canvas.dimensions.uiScale;
-  const size = 20 * s;
-  const { width, height } = token.document.getSize();
-  const rows = Math.max(1, Math.floor((height / size) + 1e-6));
+  const squares = squaresFor(token, icons.length);
   const bg = layer.bg.clear();
   icons.forEach((icon, i) => {
-    const x = width - ((Math.floor(i / rows) + 1) * size);
-    const y = (i % rows) * size;
+    const { x, y, size } = squares[i];
     // § 10.16: totals inverted (the color on black, a colored rim), so they stand apart at a glance.
     const total = icon.grade === "total";
     const color = COLORS[icon.kind];
@@ -254,6 +276,67 @@ function refreshEffects(wrapped, ...args) {
     console.error(`${MODULE_ID} | icons: drawing icons failed`, err);
   }
   return result;
+}
+
+/* -------------------------------------------- */
+/*  Tooltips (§ 10.24)                          */
+/* -------------------------------------------- */
+
+/** An invisible element laid over the icon under the pointer: core's tooltip needs one to sit beside. */
+let anchor = null;
+let tipKey = null;
+let tipTimer = null;
+
+/** The icon drawn at a canvas point, topmost token first: { key, icon, x, y, size }, or null. */
+export function iconAt(point) {
+  if (!current.size) return null;
+  for (const token of [...canvas.tokens.objects.children].reverse()) {
+    const icons = current.get(token.id);
+    if (!icons || token.isPreview || !token.visible || !token._pf1csLayer?.visible) continue;
+    const { x: left, y: top } = token.bounds;
+    const squares = squaresFor(token, icons.length);
+    const i = squares.findIndex(({ x, y, size }) => point.x >= left + x && point.x < left + x + size
+      && point.y >= top + y && point.y < top + y + size);
+    if (i < 0) continue;
+    const { x, y, size } = squares[i];
+    return { key: `${token.id}.${icons[i].kind}.${icons[i].grade}`, icon: icons[i], x: left + x, y: top + y, size };
+  }
+  return null;
+}
+
+function hideTip() {
+  clearTimeout(tipTimer);
+  tipKey = null;
+  if (anchor && game.tooltip.element === anchor) game.tooltip.deactivate();
+}
+
+function showTip({ icon, x, y, size }) {
+  const a = canvas.clientCoordinatesFromCanvas({ x, y });
+  const b = canvas.clientCoordinatesFromCanvas({ x: x + size, y: y + size });
+  if (!anchor) {
+    anchor = document.createElement("div");
+    anchor.className = "pf1cs-icon-anchor";
+    document.body.append(anchor);
+  }
+  Object.assign(anchor.style, { left: `${a.x}px`, top: `${a.y}px`, width: `${b.x - a.x}px`, height: `${b.y - a.y}px` });
+  game.tooltip.activate(anchor, { text: game.i18n.localize(`PF1CS.Icons.${icon.kind}.${icon.grade}`) });
+}
+
+/**
+ * Listened for on the document and matched against the squares, rather than making the sprites
+ * interactive, which would put them between the pointer and the token's own hover, click and drag.
+ */
+function onPointerMove(event) {
+  const over = canvas?.ready && !event.buttons && event.target === canvas.app.view;
+  const hit = over ? iconAt(canvas.canvasCoordinatesFromClient({ x: event.clientX, y: event.clientY })) : null;
+  if ((hit?.key ?? null) === tipKey) return;
+  const shown = !!anchor && game.tooltip.element === anchor;
+  hideTip();
+  if (!hit) return;
+  tipKey = hit.key;
+  // Core's own delay, skipped when sliding from one icon to the next.
+  if (shown) showTip(hit);
+  else tipTimer = setTimeout(() => showTip(hit), game.tooltip.constructor.TOOLTIP_ACTIVATION_MS);
 }
 
 /* -------------------------------------------- */
@@ -288,8 +371,8 @@ Hooks.once("setup", () => {
     if (world) invalidate();
     schedule();
   });
-  const MOVE_KEYS = ["x", "y", "elevation", "width", "height", "hidden", "sight", "detectionModes", "light", "flags"];
-  const SCENE_KEYS = ["tokenVision", "environment", "darkness", "globalLight"];
+  const MOVE_KEYS = ["x", "y", "elevation", "width", "height", "depth", "level", "hidden", "sight", "detectionModes", "light", "flags"];
+  const SCENE_KEYS = ["tokenVision", "environment"];
   watch("updateScene", (_scene, changed) => SCENE_KEYS.some((k) => k in changed));
   watch("canvasReady");
   // A setting can change god's eye (pf1-lighting's GM observer) or how cover is worked out.
@@ -300,7 +383,9 @@ Hooks.once("setup", () => {
   watch("targetToken", (user) => user === game.user && godsEye(), { world: false });
   watch("createToken");
   watch("deleteToken");
-  watch("updateToken", (_doc, changed) => MOVE_KEYS.some((k) => k in changed));
+  Hooks.on("updateToken", (doc, changed) => {
+    if (MOVE_KEYS.some((k) => k in changed)) refreshOnceStill(doc);
+  });
   for (const hook of ["createWall", "updateWall", "deleteWall", "createRegion", "updateRegion", "deleteRegion",
     "createAmbientLight", "updateAmbientLight", "deleteAmbientLight",
     "createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "updateItem", "createItem", "deleteItem"]) {
@@ -309,11 +394,17 @@ Hooks.once("setup", () => {
 });
 
 Hooks.once("ready", () => {
+  document.addEventListener("pointermove", onPointerMove, { passive: true });
+  document.addEventListener("pointerdown", hideTip, { capture: true, passive: true });
   // The glyph font must be loaded before the first texture is drawn from it.
-  document.fonts?.load?.(`900 64px "${FONT}"`).catch(() => {}).finally(() => schedule());
+  document.fonts?.load?.(`900 64px "${iconFont()}"`).catch(() => {}).finally(() => schedule());
 });
 
+// The icon slides out from under the pointer.
+Hooks.on("canvasPan", hideTip);
+
 Hooks.on("canvasTearDown", () => {
+  hideTip();
   current = new Map();
   invalidate();
 });

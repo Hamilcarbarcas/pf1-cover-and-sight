@@ -28,3 +28,9 @@
 .application .pf1cs-dialog-group .form-fields > span {
   flex: 0 0 7rem;
 }
+
+/* Laid over the token icon under the pointer, for its tooltip to sit beside. */
+.pf1cs-icon-anchor {
+  position: fixed;
+  pointer-events: none;
+}

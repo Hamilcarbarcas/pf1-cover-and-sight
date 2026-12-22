@@ -23,10 +23,12 @@
 // See DESIGN-sight-over-walls.md. Section markers below point into it.
 // ===========================================================================
 
+import { askedAbout, seenOverWalls } from "./over-walls.mjs";
+import { lineOfEffectOf } from "../cover/scene.mjs";
 import { floorAt, floorGeneration, CHANGED_HOOK as FLOOR_CHANGED_HOOK } from "../floor-height/floor-height.mjs";
 import {
   tileShape, listSurfaces, describePartition, drawSurfaces, clearSurfaces, surfaceStats,
-  surfaces, surfaceGeneration, isSurfaceTile, partitionFor, cellAt,
+  surfaces, surfaceGeneration, isSurfaceTile, partitionFor, cellAt, onViewedLevel,
 } from "./surfaces.mjs";
 import {
   revealsFor, checkOpened, clearRevealShapes, revealStats, explainReveals, drawRevealShapes, clearRevealShapeOverlay,
@@ -36,7 +38,7 @@ import { available as workerAvailable, submit as submitToWorker, forgetRings, wo
 
 import { MODULE_ID } from "../const.mjs";
 import {
-  WALL_HEIGHT_ID, edgeBounds, eyeHeight, eyeOf, heightsReady, sceneHeightsOn, wallBounds, wallHeightActive,
+  WALL_HEIGHT_ID, edgeBounds, eyeHeight, eyeOf, ownerOf, sceneHeightsOn, wallBounds,
 } from "../heights/heights.mjs";
 const LIGHTING_ID = "pf1-lighting";
 const SETTING_ENABLED = "sightOverWalls";
@@ -53,8 +55,9 @@ const PROVIDER_ID = `${MODULE_ID}.wallUmbras`;
 // boundaries, so just past the wall is on the intended side.
 const FLOOR_SAMPLE_PX = 2;
 
-// Ground outside every surface (surfaces.mjs' GROUND); a token above it can stand over a lower cell.
-const GROUND_ELEVATION = 0;
+// Ground outside every surface (surfaces.mjs' groundElevation): the viewed level's base. A token above
+// it can stand over a lower cell.
+const groundElevation = () => canvas.level?.elevation.base ?? 0;
 
 // § 15: how long an observer's newest umbras wait for another step before everything is refreshed with them.
 
@@ -200,13 +203,13 @@ export function isRoof(doc) {
   return !!doc.restrictions?.light && !doc.hidden && (doc.alpha >= 1) && Number.isFinite(doc.elevation);
 }
 
-/** Every roof on the viewed scene, rebuilt lazily after any tile change (§ 12.9). */
+/** Every roof on the viewed level, rebuilt lazily after any tile change (§ 12.9). */
 function roofs() {
   if (roofCache) return roofCache;
   if (!canvas?.ready) return [];
   roofCache = [];
   for (const tile of canvas.tiles.placeables) {
-    if (!isRoof(tile.document)) continue;
+    if (!isRoof(tile.document) || !onViewedLevel(tile.document)) continue;
     try {
       // Outer rings positive, holes opposite, so § 12.12's non-zero clip reads holes as holes.
       const shape = tileShape(tile);
@@ -259,22 +262,25 @@ function roofHolds(roof, p) {
 function roofOpenAt(roof, p) {
   const mesh = roof.tile?.mesh;
   if (!mesh) return false;
+  // A union of mode bits: Fade and Vision, say, combine (`primary-occludable-object.mjs`).
   const M = CONST.OCCLUSION_MODES;
   const mode = mesh.occlusionMode;
-  if (!(mode > M.NONE)) return false;
+  if (!mode) return false;
   const mask = canvas.masks.occlusion;
-  const visionMode = (mode === M.VISION) && mask.vision;
+  const vision = !!(mode & M.VISION);
+  const radial = !!(mode & M.RADIAL);
+  const visionMode = vision && mask.vision;
   // Whole-tile fade: FADE, and VISION while no occluding token has vision. Read before its debounce.
-  if ((mode === M.FADE) || ((mode === M.VISION) && !visionMode)) return mask.occluded.has(mesh);
+  if (((mode & M.FADE) || (vision && !visionMode)) && mask.occluded.has(mesh)) return true;
+  if (!radial && !visionMode) return false;
 
-  // RADIAL and VISION are per pixel, from the tokens below the roof.
+  // RADIAL and VISION are per pixel, from the tokens below the roof. Core draws a token without vision
+  // into the vision channel as its radial circle.
   for (const token of occluders()) {
     if (occluderHeight(token) >= roof.elevation) continue;
     const sees = !!token.vision?.active;
-    if (visionMode && sees) {
-      if (token.vision.los?.contains(p.x, p.y)) return true;
-      continue;
-    }
+    if (visionMode && sees && token.vision.los?.contains(p.x, p.y)) return true;
+    if (!radial && !(visionMode && !sees)) continue;
     const radius = Math.max(token.externalRadius, token.getLightRadius(token.document.occludable.radius));
     if (Math.hypot(p.x - token.center.x, p.y - token.center.y) <= radius) return true;
   }
@@ -344,7 +350,7 @@ function onOcclusionUpdate(wrapped, ...args) {
     recheckRoofTokens();
     checkReveals();
   }
-  // Fade modes, and tile-options' mixed occlusion, follow `occluded`, which core sets 50 ms later
+  // Fade modes, Vision with no occluder seeing, follow `occluded`, which core sets 50 ms later
   // through a debounce (`primary-occludable-object.mjs:179`). A second pass after it catches those.
   clearTimeout(recheckTimer);
   recheckTimer = setTimeout(() => {
@@ -451,18 +457,36 @@ function includesEdge(edge, origin, edgeTypes, config) {
   const edgeType = edgeTypes[edge.type];
   if (edgeType?.mode !== 1) return false;
   if (edge.priority < edgeType.priority) return false;
-  if (edge.sight === CONST.WALL_SENSE_TYPES.NONE) return false;
+  if (edge.sight === CONST.EDGE_SENSE_TYPES.NONE) return false;
 
   const side = edge.orientPoint(origin);
   if (!side) return false;
 
-  const wdm = foundry.canvas.geometry.PointSourcePolygon.WALL_DIRECTION_MODES;
-  const mode = config.wallDirectionMode ?? wdm.NORMAL;
+  const wdm = CONST.EDGE_DIRECTION_MODES;
+  const mode = config.edgeDirectionMode ?? wdm.NORMAL;
   if (edge.direction && (mode !== wdm.BOTH) && ((mode === wdm.NORMAL) === (side === edge.direction))) return false;
 
   if (config.useThreshold && edge.applyThreshold("sight", origin, config.externalRadius ?? 0)) return false;
   return true;
 }
+
+// A sweep's resolved edge types. Core keeps them only in the protected `_edgeTypes` (v14 no longer
+// writes them into `config`), so they are read there once per polygon and served with its config.
+const sweepConfigs = new WeakMap();
+
+/** A sight polygon's config with its resolved `edgeTypes`, or null without one. */
+export function sweepConfig(los) {
+  if (!los?.config || !los._edgeTypes) return null;
+  let entry = sweepConfigs.get(los);
+  if (!entry || (entry.edgeTypes !== los._edgeTypes) || (entry.base !== los.config)) {
+    entry = { base: los.config, edgeTypes: los._edgeTypes, config: { ...los.config, edgeTypes: los._edgeTypes } };
+    sweepConfigs.set(los, entry);
+  }
+  return entry.config;
+}
+
+/** The edges a sight polygon was computed against: its level's, else the viewed level's. */
+const edgesOf = (los) => los?.level?.edges ?? canvas.edges;
 
 /**
  * Every sight-restricting edge and roof the observer-to-point segment crosses,
@@ -471,8 +495,8 @@ function includesEdge(edge, origin, edgeTypes, config) {
  */
 function traceSightline(visionSource, point, eye, top) {
   const origin = visionSource.origin;
-  const config = visionSource.los?.config;
-  if (!config?.edgeTypes) return null;
+  const config = sweepConfig(visionSource.los);
+  if (!config) return null;
 
   const rect = new PIXI.Rectangle(
     Math.min(origin.x, point.x),
@@ -482,7 +506,7 @@ function traceSightline(visionSource, point, eye, top) {
   ).pad(1);
 
   const crossings = [];
-  for (const edge of canvas.edges.getEdges(rect, { includeOuterBounds: false })) {
+  for (const edge of edgesOf(visionSource.los).getEdges(rect, { includeOuterBounds: false })) {
     if (!includesEdge(edge, origin, config.edgeTypes, config)) continue;
     const hit = foundry.utils.lineSegmentIntersection(origin, point, edge.a, edge.b);
     if (!hit || hit.t0 <= 0) continue;
@@ -530,17 +554,20 @@ function sightlineClears(crossings) {
 /*  Landing spots (§ 16)                        */
 /* -------------------------------------------- */
 
-// What traceSightline reads off a vision source, for a token that may not have one.
+// What traceSightline reads off a vision source, for a token that may not have one: an uncomputed sight
+// polygon from its eye, on its own level.
 function sightlineSource(token) {
-  const origin = { x: token.center.x, y: token.center.y };
+  const doc = token.document;
+  const origin = { x: token.center.x, y: token.center.y, elevation: eyeOf(token) };
   const polygon = new CONFIG.Canvas.polygonBackends.sight();
   polygon.initialize(origin, {
     type: "sight",
-    source: { object: token, elevation: token.document.elevation },
+    level: doc.parent?.levels?.get(doc.level) ?? canvas.level,
+    source: { object: token, elevation: origin.elevation },
     useThreshold: true,
     externalRadius: token.externalRadius,
   });
-  return { object: token, origin, los: { config: polygon.config } };
+  return { object: token, origin: polygon.origin, los: polygon };
 }
 
 // § 16.1: the highest roof below the eye at the point, else the floor, and any roofs above the eye. A
@@ -631,10 +658,9 @@ function provideUnexplored(visionSource) {
   if (!isEnabled() || !advancedVision(canvas.scene)) return null;
   const eye = eyeOf(visionSource.object);
   if (!Number.isFinite(eye)) return null;
-  const none = CONST.OCCLUSION_MODES.NONE;
   const out = [];
   for (const roof of roofs()) {
-    if (!(roof.elevation < eye) || ((roof.tile.document.occlusion?.mode ?? none) === none)) continue;
+    if (!(roof.elevation < eye) || !roof.tile.document.occlusion.modes.size) continue;
     out.push(...roof.loops);
   }
   return out;
@@ -643,7 +669,7 @@ function provideUnexplored(visionSource) {
 /** pf1-lighting's `revealed` provider (§ 13.4, § 13.13): fail-open per its registry. */
 function provideReveals(visionSource) {
   if (!isEnabled() || !advancedVision(canvas.scene)) return null;
-  const tiles = revealsEnabled() ? revealsFor(visionSource, { includesEdge, edgeBounds }) : null;
+  const tiles = revealsEnabled() ? revealsFor(visionSource, { includesEdge, edgeBounds, sweepConfig }) : null;
   const tokens = umbrasEnabled() ? tokensOverUmbras(visionSource) : null;
   if (!tokens?.length) return tiles;
   return tiles?.length ? [...tiles, ...tokens] : tokens;
@@ -824,7 +850,7 @@ function bandWalls() {
   if (bandWallList && (bandWallGeneration === wallGeneration) && (bandWallSize === canvas.edges.size)) return bandWallList;
   bandWallList = [];
   for (const edge of canvas.edges.values()) {
-    if ((edge.type !== "wall") || !edge.object || edge.isLimited("sight")) continue;
+    if ((edge.type !== "wall") || !ownerOf(edge) || edge.isLimited("sight")) continue;
     const { bottom, top } = edgeBounds(edge);
     bandWallList.push({ edge, bottom, top });
   }
@@ -1062,9 +1088,9 @@ const umbrasFor = (visionSource) => umbraSetFor(visionSource).umbras;
  */
 function umbraSetFor(visionSource) {
   const los = visionSource?.los;
-  const config = los?.config;
+  const config = sweepConfig(los);
   const eye = eyeOf(visionSource?.object);
-  if (!config?.edgeTypes || !Number.isFinite(eye)) return EMPTY_UMBRAS;
+  if (!config || !Number.isFinite(eye)) return EMPTY_UMBRAS;
 
   const floors = floorGeneration();
   const surfacesNow = surfaceGeneration();
@@ -1317,7 +1343,7 @@ function tokensOverUmbras(visionSource) {
   for (const token of canvas.tokens.placeables) {
     if (token.isPreview) continue;
     const feet = token.document.elevation;
-    if (!token.visible || !token.mesh?.visible || !(feet > GROUND_ELEVATION)) continue;
+    if (!token.visible || !token.mesh?.visible || !(feet > groundElevation())) continue;
     const box = token.bounds;
     if (!carveBounds.some((r) => r.intersects(box))) continue;
     // Seen by this observer in its own right, not only through a detection mode's copy above the fog.
@@ -1342,7 +1368,7 @@ const recheckTokenReveals = foundry.utils.debounce(() => {
   const present = new Set();
   for (const token of canvas.tokens.placeables) {
     if (token.isPreview) continue;
-    const raised = token.document.elevation > GROUND_ELEVATION;
+    const raised = token.document.elevation > groundElevation();
     if (!raised && !tokenSignatures.has(token.id)) continue;
     present.add(token.id);
     const signature = tokenSignature(token);
@@ -1363,7 +1389,7 @@ const recheckTokenReveals = foundry.utils.debounce(() => {
 function onRefreshToken(token, flags) {
   if (token.isPreview || !umbrasEnabled() || !isEnabled()) return;
   // What the recheck looks at. Every token refreshes on every vision step, so a debounce per token adds up.
-  if (!(token.document.elevation > GROUND_ELEVATION) && !tokenSignatures.has(token.id)) return;
+  if (!(token.document.elevation > groundElevation()) && !tokenSignatures.has(token.id)) return;
   if (flags.refreshPosition || flags.refreshVisibility || flags.refreshMesh || flags.refreshElevation) {
     recheckTokenReveals();
   }
@@ -1379,11 +1405,20 @@ function doorFeet(doorControl) {
   return Number.isFinite(bottom) ? bottom : 0;
 }
 
+/** § 10.25: what a visibility question from outside asks here, where it can be answered; else null. */
+function questionAbout(target, point) {
+  const mode = askedAbout(target, point);
+  if (!mode || (canvas.level && (target.document.level !== canvas.level.id))) return null;
+  // Over walls: only where the outline pass runs. Past cover: always, since cover walls drop out.
+  return (mode === "pastCover") || (isEnabled() && advancedVision(canvas.scene)) ? mode : null;
+}
+
 function testLOS(wrapped, visionSource, mode, target, test) {
   const result = wrapped(visionSource, mode, target, test);
   const isDoor = target instanceof foundry.canvas.containers.DoorControl;
   if (!isDoor && !(target instanceof foundry.canvas.placeables.Token)) return result;
-  const second = target === pending;
+  const question = isDoor ? null : questionAbout(target, test.point);
+  const second = (target === pending) || !!question;
   // Core's own pass, where core says no: never widened outside the second pass.
   if (!result && !second) return result;
 
@@ -1419,10 +1454,15 @@ function testLOS(wrapped, visionSource, mode, target, test) {
 
   // The second pass: blocked by a tall wall, in a wall umbra, or under a roof. Can its top be seen?
   const eye = eyeOf(visionSource.object);
-  const top = eyeOf(target);
+  // A question's point carries the feet there, which on a path may not be where the token stands now.
+  const top = question ? test.point.elevation + eyeHeight(target) : eyeOf(target);
   if (!Number.isFinite(eye) || !Number.isFinite(top)) return false;
 
-  return sightlineClears(traceSightline(visionSource, test.point, eye, top));
+  let crossings = traceSightline(visionSource, test.point, eye, top);
+  if (question === "pastCover") {
+    crossings = crossings?.filter((c) => !c.edge || lineOfEffectOf(c.edge, visionSource.origin) === "none") ?? null;
+  }
+  return sightlineClears(crossings);
 }
 
 // Core's pass runs untouched. Only a token it hides gets the second pass, so
@@ -1431,12 +1471,17 @@ function isVisible(wrapped) {
   const visible = wrapped();
   if (visible || pending || !isEnabled()) return visible;
   if (this.document.hidden && !game.user.isGM) return visible;
+  // Core's own "no": a config preview, a filtered-out token, one culled while vision is off.
+  if ((this._preview?._previewType === "config") || this.isFilteredOut || !canvas.visibility.tokenVision) return visible;
   if (!advancedVision(canvas.scene)) return visible;
+  // § CS-7: sightlines between levels are not modeled yet.
+  if (canvas.level && (this.document.level !== canvas.level.id)) return visible;
 
   pending = this;
   let seen;
   try {
-    seen = canvas.visibility.testVisibility(this.center, { tolerance: 0, object: this });
+    const { x, y } = this.center;
+    seen = canvas.visibility.testVisibility({ x, y, elevation: eyeOf(this) }, { tolerance: 0, object: this });
   } finally {
     pending = null;
   }
@@ -1456,23 +1501,6 @@ function isVisible(wrapped) {
   // A special mode that succeeded keeps its own filter (§ 5).
   this.detectionFilter ??= getOutlineFilter();
   return true;
-}
-
-// § 12.17: wall-height hides a door icon from any eye above the door's top. Roofs and umbras decide
-// that here instead, so its range test sees the eye clamped to the top for this call only. The
-// private field skips the setter, which would schedule a perception update.
-function doorIsVisible(wrapped) {
-  const wh = globalThis.WallHeight;
-  const eye = wh?._currentTokenElevation;
-  if (!Number.isFinite(eye) || !isEnabled() || !advancedVision(canvas.scene)) return wrapped();
-  const { top } = wh.getWallBounds(this.wall);
-  if (!(eye > top)) return wrapped();
-  wh._currentTokenElevation = top;
-  try {
-    return wrapped();
-  } finally {
-    wh._currentTokenElevation = eye;
-  }
 }
 
 // Core re-tests a token's visibility on move and resize, not on a height change,
@@ -1507,12 +1535,12 @@ function explain(observer, target) {
     top,
     clears: sightlineClears(crossings),
     inWallUmbra: !!umbra,
-    umbraWall: umbra?.edge ? (umbra.edge.object?.id ?? umbra.edge.id) : null,
+    umbraWall: umbra?.edge ? (ownerOf(umbra.edge)?.id ?? umbra.edge.id) : null,
     umbraRoof: umbra?.surface?.id ?? null,
     underRoof: planeId(roof),
     coveredByRoof: planeId(covering),
     crossings: (crossings ?? []).map((c) => ({
-      wall: c.edge ? (c.edge.object?.id ?? c.edge.id) : null,
+      wall: c.edge ? (ownerOf(c.edge)?.id ?? c.edge.id) : null,
       roof: planeId(c.roof),
       type: c.roof ? "roof" : c.edge.type,
       sightlineHeight: Math.round(c.z * 100) / 100,
@@ -1557,7 +1585,7 @@ function wallUmbras(observer) {
   const lift = seeHeight();
   return umbrasFor(visionSource).map(({ edge, surface, top: casterTop, floor: plane, k1, k2, polygon, under }) => {
     const { bottom, top } = edge ? edgeBounds(edge) : { bottom: -Infinity, top: casterTop };
-    return { wall: edge ? (edge.object?.id ?? edge.id) : null, surface: surface?.id ?? null, bottom, top, floor: plane - lift, plane,
+    return { wall: edge ? (ownerOf(edge)?.id ?? edge.id) : null, surface: surface?.id ?? null, bottom, top, floor: plane - lift, plane,
       k1: +k1.toFixed(3), k2: +k2.toFixed(3), under: !!under, points: polygon.points.map((v) => Math.round(v)) };
   });
 }
@@ -1596,7 +1624,7 @@ function drawReveals(observer) {
   clearReveals();
   const visionSource = observer?.vision;
   if (!visionSource?.active) return 0;
-  const rings = revealsFor(visionSource, { includesEdge, edgeBounds }) ?? [];
+  const rings = revealsFor(visionSource, { includesEdge, edgeBounds, sweepConfig }) ?? [];
   revealOverlay = new PIXI.Graphics();
   for (const ring of rings) {
     if (ring.signedArea() > 0) revealOverlay.lineStyle(3, 0x33dd55, 1).beginFill(0x33dd55, 0.25).drawPolygon(ring.points).endFill();
@@ -1627,7 +1655,7 @@ function clearWallUmbras() {
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, SETTING_ENABLED, {
     name: "Sight over walls",
-    hint: "Tokens see each other over walls lower than the sightline between them. Needs wall-height.",
+    hint: "Tokens see each other over walls lower than the sightline between them.",
     scope: "world",
     config: true,
     type: Boolean,
@@ -1705,7 +1733,6 @@ Hooks.once("init", () => {
     },
   });
 
-  if (!heightsReady()) return;
   if (!game.modules.get("lib-wrapper")?.active) {
     console.error(`${MODULE_ID} | sight-over-walls: libWrapper not active; walls keep blocking at full height.`);
     return;
@@ -1719,12 +1746,9 @@ Hooks.once("init", () => {
     { perf_mode: "FAST" }
   );
   libWrapper.register(MODULE_ID, "foundry.canvas.placeables.Token.prototype.isVisible", isVisible, "WRAPPER");
-  // § 12.17: a WRAPPER runs outside wall-height's MIXED one. Our own engine has no door range test to undo.
-  if (wallHeightActive()) {
-    libWrapper.register(MODULE_ID, "foundry.canvas.containers.DoorControl.prototype.isVisible", doorIsVisible, "WRAPPER");
-  }
-  // § 12.11: occlusion changes do not re-test visibility on their own.
-  for (const method of ["_updateOcclusionMask", "_updateOcclusionStates"]) {
+  // § 12.11: occlusion changes do not re-test visibility on their own. Each of core's three occlusion
+  // steps reads token elevations: the mask, the occluded objects, and the occluded surfaces.
+  for (const method of ["_updateOcclusionMask", "_updateOccludedObjects", "_updateOccludedSurfaces"]) {
     libWrapper.register(MODULE_ID, `foundry.canvas.layers.CanvasOcclusionMask.prototype.${method}`,
       onOcclusionUpdate, "WRAPPER");
   }
@@ -1739,7 +1763,7 @@ Hooks.once("init", () => {
 
 // § 11.5: pf1-lighting publishes its API during its own init, which may run after this module's.
 Hooks.once("setup", () => {
-  if (!heightsReady() || !game.modules.get("lib-wrapper")?.active) return;
+  if (!game.modules.get("lib-wrapper")?.active) return;
   const api = game.modules.get(LIGHTING_ID)?.active ? game.modules.get(LIGHTING_ID).api : null;
   if (!api?.withheld) {
     console.error(`${MODULE_ID} | sight-over-walls: pf1-lighting with withheld regions not active; wall umbras off.`);
@@ -1783,6 +1807,11 @@ Hooks.once("setup", () => {
 
 /** Console and API surface (pf1-cover-and-sight `api.sightOverWalls`). */
 export const sightOverWallsApi = {
+  /**
+   * § 10.25: run `fn` (a pf1-lighting `perceive` / `perceivedAlong` call) with these tokens counting as
+   * seen over low walls, as the canvas draws them. `{ points }`: path centers to judge instead.
+   */
+  seenOverWalls,
   /** Every wall and roof crossing between two tokens' sightline, with heights, any wall umbra, any roof over it. */
   explain: (observer, target) => explain(observer, target),
   /** § 12.17: a door icon's two test points from an observer (wall or wall id): sight, umbra, roof. */
@@ -1808,7 +1837,7 @@ export const sightOverWallsApi = {
   unexplored: (token) => (token?.vision ? (provideUnexplored(token.vision) ?? []).length : 0),
   /** Why each surface tile is or is not revealed to a token; one row per tile. */
   explainReveals: (token) => {
-    const rows = explainReveals(token?.vision, { includesEdge, edgeBounds });
+    const rows = explainReveals(token?.vision, { includesEdge, edgeBounds, sweepConfig });
     console.error(`${MODULE_ID} | sight-over-walls: reveals`, rows);
     return rows;
   },

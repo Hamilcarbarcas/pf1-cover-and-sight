@@ -167,6 +167,20 @@ await test("a Medium creature between two Medium ones: soft cover, ranged only",
   assert.equal(geo.assessCover(body("A", 0, 2), body("T", 6, 2), world([], [between]), { mode: "melee" }).grade, "none");
 });
 
+await test("hard: what the walls give without the creatures", () => {
+  const A = body("A", 0, 2);
+  const T = body("T", 6, 2);
+  const C = body("C", 3, 2);
+  assert.equal(geo.assessCover(A, T, world([], [C])).hard, "none");
+  const low = wall("w", 5.9, -5, 5.9, 15, { bottom: 0, top: 2 });
+  const alone = geo.assessCover(A, T, world([low]));
+  assert.equal(alone.grade, "partial");
+  assert.equal(alone.hard, "partial");
+  const both = geo.assessCover(A, T, world([low], [C]));
+  assert.equal(both.soft, true);
+  assert.equal(both.hard, "partial");
+});
+
 await test("soft cover never rises past cover", () => {
   const crowd = [body("B", 2, 2), body("C", 3, 2), body("D", 4, 2)];
   assert.equal(geo.assessCover(body("A", 0, 2), body("T", 6, 2), world([], crowd)).grade, "cover");

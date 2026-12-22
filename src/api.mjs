@@ -38,9 +38,10 @@ export const api = {
   /** Restricts Light, fully opaque, not hidden. */
   isRoof,
   /**
-   * Wall and token heights, from wall-height while it is active, else from this module (heights.mjs):
-   * `wallBounds(wall)`, `edgeBounds(edge)`, `eyeOf(token)`, `eyeHeight(token)`, `vaultTopOf(token)`,
-   * `sceneOn(scene)`, `ready()`, `provider()`; and the writers below.
+   * Wall and token heights, from this module's height engine (heights.mjs): `wallBounds(wall)`,
+   * `edgeBounds(edge)`, `ownerOf(edge)`, `eyeOf(token)`, `eyeHeight(token)`, `vaultTopOf(token)`,
+   * `active(scene)` (also `sceneOn`), `ready()`, `provider()`; and the writers below. Replaces
+   * `token.losHeight` and `WallHeight.getWallBounds` from v13's wall-height.
    */
   heights: {
     ...heightReaders,

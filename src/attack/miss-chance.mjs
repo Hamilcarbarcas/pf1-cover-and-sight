@@ -25,7 +25,7 @@ function concealmentFor(actionUse) {
 
 /** Stamp one pending miss chance per attack into the card's data (§ 10.13). */
 function onPreDisplay(actionUse) {
-  if (!actionUse.action?.hasAttack || !actionUse.shared?.chatData) return;
+  if (!actionUse.action?.hasAttack || !actionUse.shared?.messageData) return;
   const found = concealmentFor(actionUse);
   if (!found) return;
   const attacker = actionUse.token?.actor ?? actionUse.actor;
@@ -36,7 +36,7 @@ function onPreDisplay(actionUse) {
     entries[index] = { variant: found.variant, chance: MISS_CHANCE[found.variant], blind: !!found.blind, blindFight };
     chatAttack.missChance = { ...entries[index], pending: true };
   }
-  if (Object.keys(entries).length) foundry.utils.setProperty(actionUse.shared.chatData, `flags.${MODULE_ID}.${FLAG}`, entries);
+  if (Object.keys(entries).length) foundry.utils.setProperty(actionUse.shared.messageData, `flags.${MODULE_ID}.${FLAG}`, entries);
 }
 
 /** The button for one attack: a roll button while pending, the result once rolled. */
@@ -84,12 +84,12 @@ async function roll(message, index, button) {
   Hooks.callAll(ROLLED_HOOK, message, Number(index), outcome);
 }
 
-function onRender(message, html) {
+function onRender(message, root) {
   const entries = message.getFlag(MODULE_ID, FLAG);
   if (!entries) return;
-  const root = html instanceof HTMLElement ? html : html?.[0];
-  if (!root) return;
-  const cardButtons = root.querySelector(".card-buttons") ?? root.querySelector(".chat-card") ?? root;
+  // PF1's attack card is `.pf1.item-card`; its own cards (and older ones) also carry `.chat-card`.
+  const cardButtons = root.querySelector(".card-buttons")
+    ?? root.querySelector(".message-content > .pf1:is(.item-card, .chat-card)") ?? root;
   for (const [index, entry] of Object.entries(entries)) {
     if (root.querySelector(`.${BUTTON_CLASS}[data-index="${index}"]`)) continue;
     const row = root.querySelector(`.chat-attack[data-index="${index}"]`);
@@ -109,7 +109,8 @@ function onRender(message, html) {
   }
 }
 
-Hooks.on("pf1PreDisplayActionUse", (actionUse) => {
+// Returns nothing: false would cancel the card.
+Hooks.on("pf1.action.message.configure", (actionUse) => {
   try {
     onPreDisplay(actionUse);
   } catch (err) {

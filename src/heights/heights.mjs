@@ -1,16 +1,19 @@
 // Wall and token heights (DESIGN.md § 10.5). Every height read in this module, and the `api.heights`
 // readers other modules use, go through here.
 //
-// Two providers share one data layout, the wall-height module's flags: `flags.wall-height.top` and
-// `.bottom` on walls, `.tokenHeight` on tokens, `.advancedVision` on scenes. While wall-height is
-// active it answers; otherwise this module's engine does (height-engine.mjs). Switching between them
-// needs no data change, so either can be turned back on at any time.
+// Core v14 has Scene Levels but no numeric wall height, so this module is the height engine
+// (height-engine.mjs). The data keeps the wall-height module's layout for now: `flags.wall-height.top`
+// and `.bottom` on walls, `.tokenHeight` on tokens, `.advancedVision` on scenes. Flags are stored per
+// package id whether or not that package is installed, so worlds carry over with no data change. Moving
+// them under this module's own scope is a later step (v14-migration plan § 5, Step B), done through the
+// constants here.
 
 import { MODULE_ID, flagOf } from "../const.mjs";
 
+/** The flag scope wall and token heights are stored under (wall-height's layout). */
 export const WALL_HEIGHT_ID = "wall-height";
 
-/** Our world settings for token heights and wall labels, and wall-height's key for each. */
+/** Our world settings for token heights and wall labels, and wall-height's stored key for each. */
 export const SETTING_KEYS = {
   autoTokenHeight: "autoLOSHeight",
   defaultTokenHeight: "defaultLosHeight",
@@ -26,13 +29,11 @@ export const SETTING_DEFAULTS = {
   wallHeightLabels: true,
 };
 
-export const wallHeightActive = () => !!game.modules.get(WALL_HEIGHT_ID)?.active;
+/** Whether heights work: the engine needs libWrapper, which the manifest requires. */
+export const heightsReady = () => !!game.modules.get("lib-wrapper")?.active;
 
-/** Whether heights work at all: through wall-height, or through our engine, which needs libWrapper. */
-export const heightsReady = () => wallHeightActive() || !!game.modules.get("lib-wrapper")?.active;
-
-/** Which module answers height questions: "wall-height" or this module's id. */
-export const provider = () => (wallHeightActive() ? WALL_HEIGHT_ID : MODULE_ID);
+/** Which module answers height questions. Always this one on v14; kept for other modules' checks. */
+export const provider = () => MODULE_ID;
 
 /** The per-scene switch in Scene Config. On unless a scene turns it off. */
 export const sceneHeightsOn = (scene = globalThis.canvas?.scene) => scene?.flags?.[WALL_HEIGHT_ID]?.advancedVision ?? true;
@@ -51,8 +52,15 @@ function bound(value, fallback) {
 }
 
 /**
+ * The document behind an edge: on v14 `edge.object` is the WallDocument itself; a solid tile's stand-in
+ * carries its flags on the object. Undefined for edges with no owner.
+ * @param {Edge} edge
+ */
+export const ownerOf = (edge) => edge?.object?.document ?? edge?.object;
+
+/**
  * A wall's bottom and top in scene units, ±Infinity where unset.
- * @param {Wall|WallDocument|{document: {flags: object}}} wall  A Wall, its document, or a solid tile's stand-in.
+ * @param {Wall|WallDocument|{flags: object}} wall  A Wall, its document, or a solid tile's stand-in.
  * @returns {{bottom: number, top: number}}
  */
 export function wallBounds(wall) {
@@ -63,8 +71,8 @@ export function wallBounds(wall) {
 
 /** An edge's bottom and top. Only walls (and solid tiles' wall stand-ins) carry heights; other edges block at any height. */
 export function edgeBounds(edge) {
-  if ((edge?.type !== "wall") || !edge.object?.document) return { ...UNBOUNDED };
-  return wallBounds(edge.object);
+  if (edge?.type !== "wall") return { ...UNBOUNDED };
+  return wallBounds(ownerOf(edge));
 }
 
 /* -------------------------------------------- */
@@ -73,7 +81,7 @@ export function edgeBounds(edge) {
 
 let cachedSettings = null;
 
-/** Our token height settings, read once until one changes. Used only while our engine answers. */
+/** Our token height settings, read once until one changes. */
 function ownSettings() {
   if (cachedSettings) return cachedSettings;
   try {
@@ -98,35 +106,27 @@ export function invalidateHeightSettings() {
 /** A Token placeable's document; a TokenDocument or PrototypeToken as it is. */
 const docOf = (tokenOrDoc) => tokenOrDoc?.document ?? tokenOrDoc;
 
-/** wall-height's `Token#losHeight` getter. It reads only `this.document`, so it answers for a stand-in. */
-const wallHeightGetter = () => Object.getOwnPropertyDescriptor(foundry.canvas.placeables.Token.prototype, "losHeight")?.get;
-
 /**
- * How far above its feet a token sees, in scene units: its own Token Height, else the default from
+ * How far above its feet a token sees from, in scene units: its own Token Height, else the default from
  * the settings (automatic: multiplier × grid distance × size × texture scale).
  * @param {Token|TokenDocument|PrototypeToken} tokenOrDoc
+ * @param {{width?: number, height?: number}} [size]  Dimensions to use in place of the document's.
  * @returns {number}
  */
-export function eyeHeight(tokenOrDoc) {
+export function eyeHeight(tokenOrDoc, size = {}) {
   const doc = docOf(tokenOrDoc);
   if (!doc) return 0;
-  if (wallHeightActive()) {
-    try {
-      const { flags, width, height, texture } = doc;
-      return wallHeightGetter()?.call({ document: { elevation: 0, flags, width, height, texture } }) ?? 0;
-    } catch (_) {
-      // wall-height reads the viewed scene's grid; there is none without a canvas.
-      return 0;
-    }
-  }
   const own = Number(doc.flags?.[WALL_HEIGHT_ID]?.tokenHeight) || 0;
   if (own) return own;
   const s = ownSettings();
   if (!s.auto) return s.fallback;
+  // A TokenDocument's parent is its Scene; a PrototypeToken's is its Actor, which has no grid.
   const distance = (doc.parent?.grid ?? globalThis.canvas?.scene?.grid)?.distance ?? game.system?.grid?.distance ?? 5;
   const scaleX = Math.abs(doc.texture?.scaleX ?? 1);
   const scaleY = Math.abs(doc.texture?.scaleY ?? 1);
-  return s.multiplier * distance * Math.max(doc.width ?? 1, doc.height ?? 1) * ((scaleX + scaleY) / 2);
+  const width = size.width ?? doc.width ?? 1;
+  const height = size.height ?? doc.height ?? 1;
+  return s.multiplier * distance * Math.max(width, height) * ((scaleX + scaleY) / 2);
 }
 
 /**
@@ -135,9 +135,6 @@ export function eyeHeight(tokenOrDoc) {
  * @returns {number|undefined}
  */
 export function eyeOf(tokenOrDoc) {
-  if (!tokenOrDoc) return undefined;
-  // A placeable under wall-height: its own getter, exactly as wall-height's sweeps see it.
-  if (wallHeightActive() && tokenOrDoc.document && ("losHeight" in tokenOrDoc)) return tokenOrDoc.losHeight;
   const doc = docOf(tokenOrDoc);
   if (!doc) return undefined;
   return (doc.elevation ?? 0) + eyeHeight(doc);
@@ -182,8 +179,8 @@ export function tokenHeights(token) {
   return { bottom, top: Math.max(top, bottom + 0.01), eye: top };
 }
 
-/** `api.heights` readers for other modules. */
+/** `api.heights` readers for other modules. `active(scene)` is the per-scene switch. */
 export const heightReaders = {
-  provider, ready: heightsReady, sceneOn: sceneHeightsOn,
-  wallBounds, edgeBounds, eyeHeight, eyeOf, vaultTopOf,
+  provider, ready: heightsReady, sceneOn: sceneHeightsOn, active: sceneHeightsOn,
+  ownerOf, wallBounds, edgeBounds, eyeHeight, eyeOf, vaultTopOf,
 };

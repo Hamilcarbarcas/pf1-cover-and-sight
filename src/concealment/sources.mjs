@@ -6,6 +6,7 @@ import { MODULE_ID } from "../const.mjs";
 import { registerConcealmentProvider } from "./concealment.mjs";
 import { adjacent, obscuredBy } from "../cover/geometry.mjs";
 import { bodyOf, concealingWallsBetween } from "../cover/scene.mjs";
+import { seenPastCover } from "../sight-over-walls/over-walls.mjs";
 
 const LIGHTING_ID = "pf1-lighting";
 const SELECTIVE_VISION_ID = "pf1-selective-vision";
@@ -42,6 +43,13 @@ const PERCEIVE_OPTIONS = Object.freeze({
   needTier: (reasons) => !reasons.some((r) => LIGHT_INDEPENDENT.has(r)),
 });
 
+/**
+ * pf1-lighting's record for each target, as if the walls that give it cover weren't there (§ 10.25):
+ * those are cover's business, and only what else hides a target conceals it.
+ */
+const perceive = (api, from, targets) =>
+  seenPastCover(targets, () => api.perceive(from, targets, PERCEIVE_OPTIONS)) ?? [];
+
 /** § 10.16: one batch of perception records for a viewer, for a pass over many tokens. */
 let primed = null;
 
@@ -55,8 +63,8 @@ export function primePerception(from, targets) {
   const api = lightingApi();
   if (typeof api?.perceive !== "function") return;
   try {
-    const records = api.perceive(from, [...targets], PERCEIVE_OPTIONS);
-    primed = { from, records: new Map((records ?? []).map((r) => [r.observed?.id, r])) };
+    const records = perceive(api, from, [...targets]);
+    primed = { from, records: new Map(records.map((r) => [r.observed?.id, r])) };
   } catch (err) {
     console.error(`${MODULE_ID} | concealment: pf1-lighting perceive failed`, err);
   }
@@ -73,7 +81,7 @@ function perceptionOf(from, to) {
   const api = lightingApi();
   if (typeof api?.perceive !== "function") return null;
   try {
-    return api.perceive(from, to, PERCEIVE_OPTIONS);
+    return perceive(api, from, [to])[0] ?? null;
   } catch (err) {
     console.error(`${MODULE_ID} | concealment: pf1-lighting perceive failed`, err);
     return null;

@@ -2,11 +2,12 @@
 // Tile Options – overhead tile behaviors absorbed from Better Roofs.
 //
 // Occlusion links (linked tiles fade together), a world switch for core's
-// hover fade, mixed occlusion (a Vision-mode tile that fades whole while a
-// token is under it), solid tiles (walls that belong to a tile, in
-// solid-walls.mjs), and player occluders (a player's controlled tokens
-// alone fade tiles while any are controlled). The rest of Better Roofs (its fog reveal) becomes
-// sight-over-walls' tile reveal.
+// hover fade, solid tiles (walls that belong to a tile, in solid-walls.mjs),
+// and player occluders (a player's controlled tokens alone fade tiles while
+// any are controlled, else their owned ones). The rest of Better Roofs (its fog
+// reveal) becomes sight-over-walls' tile reveal. "Fade When Under" (a Vision
+// tile that fades whole while a token is under it) is core's own on v14: the
+// Fade and Vision occlusion modes together (migrate.mjs converts the flag).
 //
 // Design: DESIGN-sight-over-walls.md § 13.7. As built: DESIGN-tile-options.md.
 // ===========================================================================
@@ -18,12 +19,9 @@ import { MODULE_ID, flagOf as storedFlag } from "../const.mjs";
 const SETTING_HOVER_FADE = "tileHoverFade";
 const BETTER_ROOFS_ID = "betterroofs";
 
-const FLAG_FADE_UNDER = "fadeWhenUnder";
 const FLAG_LINK_ID = "occlusionLinkId";
 const FLAG_LINK_SOURCE = "occlusionLinkSource";
 
-// Marks a mesh carrying the mixed-occlusion override, and holds core's assigned mode.
-const MIXED = Symbol(`${MODULE_ID}.mixedOcclusion`);
 
 /* -------------------------------------------- */
 /*  State                                       */
@@ -49,53 +47,28 @@ let standDown = false;
 const flagOf = storedFlag;
 
 /* -------------------------------------------- */
-/*  Mixed occlusion                             */
-/* -------------------------------------------- */
-
-/**
- * Core decides each tile's occlusion per frame in a private method that reads `occlusionMode`
- * (`primary-occludable-object.mjs:197-214`). This mesh's own `occlusionMode` reads Fade while the
- * mesh is `occluded` (an occluding token below it, under its art) and core's mode otherwise; core's
- * assignment in `Tile#_refreshMesh` lands underneath. Only Vision mode is mixed.
- */
-function installMixed(mesh) {
-  if (mesh[MIXED]) return;
-  mesh[MIXED] = { base: mesh.occlusionMode };
-  Object.defineProperty(mesh, "occlusionMode", {
-    configurable: true,
-    enumerable: true,
-    get() {
-      const { base } = this[MIXED];
-      const M = CONST.OCCLUSION_MODES;
-      return ((base === M.VISION) && this.occluded) ? M.FADE : base;
-    },
-    set(value) {
-      this[MIXED].base = value;
-    },
-  });
-}
-
-function uninstallMixed(mesh) {
-  const mixed = mesh[MIXED];
-  if (!mixed) return;
-  delete mesh.occlusionMode;
-  delete mesh[MIXED];
-  // Back to core's plain instance field.
-  mesh.occlusionMode = mixed.base;
-}
-
-/* -------------------------------------------- */
 /*  Occlusion links                             */
 /* -------------------------------------------- */
 
+/**
+ * Whether a link source is occluded. Core leaves out a Vision-only tile while an occluding token has
+ * vision (it is cut by sight, not faded), so for one of those the tokens are tested here.
+ */
+function sourceOccluded(mesh, occluded, tokens) {
+  if (occluded.has(mesh)) return true;
+  const M = CONST.OCCLUSION_MODES;
+  if ((mesh.occlusionMode & M.FADE) || !(mesh.occlusionMode & M.VISION)) return false;
+  return tokens.some((token) => mesh.testOcclusion(token));
+}
+
 // A linked tile fades when a source tile sharing its link id is occluded. Same rule as Better Roofs.
-function identifyOccluded(wrapped, ...args) {
-  const occluded = wrapped(...args);
+function identifyOccluded(wrapped, tokens, ...args) {
+  const occluded = wrapped(tokens, ...args);
   try {
     const sources = new Set();
     for (const tile of canvas.tiles.placeables) {
       const id = flagOf(tile.document, FLAG_LINK_ID);
-      if (id && flagOf(tile.document, FLAG_LINK_SOURCE) && tile.mesh && occluded.has(tile.mesh)) sources.add(id);
+      if (id && flagOf(tile.document, FLAG_LINK_SOURCE) && tile.mesh && sourceOccluded(tile.mesh, occluded, tokens)) sources.add(id);
     }
     if (sources.size) {
       for (const tile of canvas.tiles.placeables) {
@@ -114,17 +87,20 @@ function identifyOccluded(wrapped, ...args) {
 /*  Player occluders                            */
 /* -------------------------------------------- */
 
-// § 7: under core's player mode (Owned), only controlled tokens occlude while any are controlled.
+// § 7: a player's roofs open for their controlled tokens while any are controlled, else for their owned
+// ones that are not hidden. Core's player default (Owned + Visible) would open them over every token in
+// view. Holding the highlight key keeps core's answer, as does a GM.
 function occludableTokens(wrapped, ...args) {
   const tokens = wrapped(...args);
-  if (this.occlusionMode !== CONST.TOKEN_OCCLUSION_MODES.OWNED) return tokens;
-  if (!this.controlled.length) return tokens;
-  return tokens.filter((t) => t.controlled);
+  if (game.user.isGM) return tokens;
+  if ((this.occlusionMode & CONST.TOKEN_OCCLUSION_MODES.HIGHLIGHTED) && this.highlightObjects) return tokens;
+  if (this.controlled.length) return [...this.controlled];
+  return this.ownedTokens.filter((t) => !t.document.hidden);
 }
 
 // Core refreshes occlusion on control changes only when its mode includes Controlled.
-function onControlToken(token) {
-  if (token.layer?.occlusionMode !== CONST.TOKEN_OCCLUSION_MODES.OWNED) return;
+function onControlToken() {
+  if (game.user.isGM) return;
   canvas.perception.update({ refreshOcclusion: true });
 }
 
@@ -137,12 +113,10 @@ function onRefreshTile(tile) {
   if (!mesh) return;
   // Core sets hoverFade from isOccludable in _refreshMesh, before this hook.
   if (!hoverFadeEnabled()) mesh.hoverFade = false;
-  if (flagOf(tile.document, FLAG_FADE_UNDER)) installMixed(mesh);
-  else uninstallMixed(mesh);
 }
 
 // A flags-only update sets no tile refresh flags (`Tile#_onUpdate`), so this module's own flags
-// trigger the refresh that installs or removes the override, and re-run occlusion.
+// trigger a refresh, and re-run occlusion (a link changed).
 function onUpdateTile(doc, changed) {
   if (!foundry.utils.hasProperty(changed, `flags.${MODULE_ID}`)) return;
   doc.object?.renderFlags.set({ refreshMesh: true });
@@ -161,19 +135,15 @@ function refreshAllTiles() {
 
 const FIELDS_CLASS = "astora-tile-options";
 
-function onRenderTileConfig(app, element) {
-  if (standDown) return;
-  const root = element instanceof HTMLElement ? element : element?.[0];
-  if (!root || root.querySelector(`.${FIELDS_CLASS}`)) return;
-  const modeSelect = root.querySelector(`select[name="occlusion.mode"]`);
-  const anchor = modeSelect?.closest(".form-group");
+function onRenderTileConfig(app, root) {
+  if (standDown || root.querySelector(`.${FIELDS_CLASS}`)) return;
+  const anchor = root.querySelector('[name="occlusion.modes"]')?.closest(".form-group");
   if (!anchor) return;
 
   const doc = app.document;
   const solid = isSolid(doc);
   const reveal = revealModeOf(doc);
   const option = (value, label) => `<option value="${value}" ${reveal === value ? "selected" : ""}>${label}</option>`;
-  const fadeUnder = !!flagOf(doc, FLAG_FADE_UNDER);
   const linkId = flagOf(doc, FLAG_LINK_ID) ?? "";
   const linkSource = !!flagOf(doc, FLAG_LINK_SOURCE);
   const esc = foundry.utils.escapeHTML;
@@ -199,13 +169,6 @@ function onRenderTileConfig(app, element) {
       </div>
       <p class="hint">Shown over walls to tokens below it: all once any is seen, or only what clears the walls.</p>
     </div>
-    <div class="form-group" data-astora-fade-under>
-      <label>Fade When Under</label>
-      <div class="form-fields">
-        <input type="checkbox" name="flags.${MODULE_ID}.${FLAG_FADE_UNDER}" ${fadeUnder ? "checked" : ""}>
-      </div>
-      <p class="hint">Vision occlusion from outside; fades whole while a token is under it.</p>
-    </div>
     <div class="form-group">
       <label>Occlusion Link</label>
       <div class="form-fields">
@@ -220,15 +183,7 @@ function onRenderTileConfig(app, element) {
       </div>
     </div>`;
   anchor.after(wrapper);
-
-  // Fade When Under only means something in Vision mode.
-  const fadeGroup = wrapper.querySelector("[data-astora-fade-under]");
-  const syncFadeGroup = () => {
-    fadeGroup.hidden = Number(modeSelect.value) !== CONST.OCCLUSION_MODES.VISION;
-  };
-  syncFadeGroup();
-  modeSelect.addEventListener("change", syncFadeGroup);
-  app.setPosition?.({ height: "auto" });
+  app.setPosition({ height: "auto" });
 }
 
 /* -------------------------------------------- */
@@ -237,16 +192,14 @@ function onRenderTileConfig(app, element) {
 
 function explain() {
   return canvas.tiles.placeables
-    .filter((t) => flagOf(t.document, FLAG_FADE_UNDER) || flagOf(t.document, FLAG_LINK_ID) || !isSolid(t.document))
+    .filter((t) => flagOf(t.document, FLAG_LINK_ID) || !isSolid(t.document))
     .map((t) => ({
       id: t.id,
       elevation: t.document.elevation,
-      coreMode: t.document.occlusion.mode,
+      coreModes: [...t.document.occlusion.modes],
       solid: isSolid(t.document),
       reveal: revealModeOf(t.document),
-      fadeWhenUnder: !!flagOf(t.document, FLAG_FADE_UNDER),
       meshMode: t.mesh?.occlusionMode ?? null,
-      mixedInstalled: !!t.mesh?.[MIXED],
       linkId: flagOf(t.document, FLAG_LINK_ID) ?? null,
       linkSource: !!flagOf(t.document, FLAG_LINK_SOURCE),
       occluded: t.mesh?.occluded ?? null,
@@ -307,7 +260,7 @@ Hooks.once("ready", () => {
 
 /** Console and API surface (pf1-cover-and-sight `api.tileOptions`). */
 export const tileOptionsApi = {
-  /** Tiles with mixed occlusion, a link, or Solid unchecked: core mode, live mode, link, occluded. */
+  /** Tiles with a link, or Solid unchecked: core modes, live mode bits, link, occluded. */
   explain,
   /** Every tile with walls: tile id, edge count, and the walls' bottom and top. */
   solidWalls: () => listSolidWalls(),

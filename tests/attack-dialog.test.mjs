@@ -24,7 +24,7 @@ globalThis.foundry = {
   data: { regionBehaviors: { RegionBehaviorType: class {} }, fields: { BooleanField } },
   applications: { api: { DialogV2: { wait: async () => dialogAnswer } } },
 };
-globalThis.CONST = { WALL_SENSE_TYPES: { NONE: 0, LIMITED: 10, NORMAL: 20 }, WALL_DIRECTIONS: { BOTH: 0, LEFT: 1, RIGHT: 2 } };
+globalThis.CONST = { EDGE_SENSE_TYPES: { NONE: 0, LIMITED: 10, NORMAL: 20 }, EDGE_DIRECTIONS: { BOTH: 0, LEFT: 1, RIGHT: 2 } };
 globalThis.CONFIG = { specialStatusEffects: { DEFEATED: "dead" }, RegionBehavior: { dataModels: {}, typeIcons: {} } };
 class Rect {
   constructor(x, y, w, h) {
@@ -47,6 +47,7 @@ globalThis.game = {
 const edges = [];
 const tokens = [];
 globalThis.canvas = {
+  ready: true,
   grid: { isSquare: true, size: S },
   dimensions: { distancePixels: S / 5, distance: 5, size: S },
   edges: { getEdges: () => new Set(edges) },
@@ -70,10 +71,12 @@ function token(id, i, j, items = []) {
 }
 const wall = (x) => edges.push({
   id: `w${edges.length}`, type: "wall", a: { x: x * S, y: -500 }, b: { x: x * S, y: 1500 }, move: 20, sight: 20,
-  direction: 0, object: { document: { flags: { "pf1-cover-and-sight": { lineOfEffect: "cover" } } } }, orientPoint: () => 0,
+  // On v14 an edge's object is the WallDocument itself.
+  direction: 0, object: { flags: { "pf1-cover-and-sight": { lineOfEffect: "cover" } } }, orientPoint: () => 0,
 });
+// PF1 v12: `shared.targets` is a Set.
 function use(attacker, targets, actionType = "rwak", item = { name: "Longbow", hasItemBooleanFlag: () => false }) {
-  return { token: attacker, actor: attacker.actor, item, action: { actionType, hasAttack: true }, shared: { targets, attackBonus: [] } };
+  return { token: attacker, actor: attacker.actor, item, action: { actionType, hasAttack: true }, shared: { targets: new Set(targets), attackBonus: [] } };
 }
 
 let passed = 0;
@@ -94,7 +97,10 @@ await test("no target: total concealment, no cover", () => {
   assert.equal(d.cover, "none");
 });
 
-const getTargets = (u) => wrappers["pf1.actionUse.ActionUse.prototype.getTargets"].call(u, async () => undefined);
+// PF1 calls generateChatAttacks once targets are final, before any roll; the penalty is applied first.
+const getTargets = (u) => wrappers["pf1.components.ActionUse.prototype.generateChatAttacks"].call(u, async () => {
+  u.rolledWith = [...u.shared.attackBonus];
+});
 
 await test("bars between: cover; once targets are final the penalty lands on the attack bonus as [Cover]", async () => {
   const a = token("A", 0, 2);
@@ -104,6 +110,7 @@ await test("bars between: cover; once targets are final the penalty lands on the
   assert.equal(dialog.defaultsFor(u).cover, "cover");
   await getTargets(u);
   assert.deepEqual(u.shared.attackBonus, ["-4[Cover]"]);
+  assert.deepEqual(u.rolledWith, ["-4[Cover]"]);
   assert.equal(u.shared[dialog.SHARED_KEY].cover, "cover");
   await getTargets(u); // called again: replaced, not added
   assert.deepEqual(u.shared.attackBonus, ["-4[Cover]"]);
@@ -156,13 +163,38 @@ await test("combat maneuvers carry no cover penalty", async () => {
   assert.deepEqual(u.shared.attackBonus, []);
 });
 
-await test("total cover chosen: the confirm decides", async () => {
-  const create = wrappers["pf1.actionUse.ActionUse.prototype.createAttackDialog"];
-  const form = { [dialog.FORM_COVER]: "total" };
-  assert.equal(await create.call({ item: { name: "Bow" } }, async () => form), form);
+await test("a target with nothing in shared.targets falls back to the user's (a tablet: PF1 skips getTargets)", async () => {
+  const a = token("A", 0, 2);
+  const t = token("T", 6, 2);
+  wall(3);
+  game.user.targets = new Set([t]);
+  try {
+    const u = use(a, []);
+    await getTargets(u);
+    assert.deepEqual(u.shared.attackBonus, ["-4[Cover]"]);
+    assert.equal(u.shared[dialog.SHARED_KEY].concealment, "none");
+  } finally {
+    game.user.targets = new Set();
+  }
+});
+
+await test("total cover in the dialog: the confirm decides; a canceled dialog stays canceled", async () => {
+  const prompt = wrappers["pf1.components.ActionUse.prototype.promptUse"];
+  const withCover = (cover, defaults = "none") => ({ item: { name: "Bow" }, action: { actionType: "rwak" },
+    shared: { _pf1csDialog: { cover, defaults: { cover: defaults } } } });
+  assert.equal(await prompt.call(withCover("total"), async () => true), true);
   dialogAnswer = "cancel";
-  assert.equal(await create.call({ item: { name: "Bow" } }, async () => form), null);
-  assert.deepEqual(await create.call({}, async () => ({ [dialog.FORM_COVER]: "cover" })), { [dialog.FORM_COVER]: "cover" });
+  assert.equal(await prompt.call(withCover("total"), async () => true), false);
+  // Untouched select: the computed total counts.
+  assert.equal(await prompt.call(withCover(null, "total"), async () => true), false);
+  assert.equal(await prompt.call(withCover("cover"), async () => true), true);
+  // Canceled in the dialog: never asked.
+  dialogAnswer = "go";
+  assert.equal(await prompt.call(withCover("total"), async () => false), false);
+  // A maneuver has no cover select.
+  const maneuver = { ...withCover("total"), action: { actionType: "rcman" } };
+  dialogAnswer = "cancel";
+  assert.equal(await prompt.call(maneuver, async () => true), true);
 });
 
 console.log(`\n${passed} passed`);

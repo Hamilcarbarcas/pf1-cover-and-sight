@@ -27,7 +27,7 @@
 //   applyHeightsToAllActors()           → force-applies to every actor in game.actors
 
 import { MODULE_ID, LEGACY_ID } from "../const.mjs";
-import { WALL_HEIGHT_ID, heightsReady } from "./heights.mjs";
+import { WALL_HEIGHT_ID } from "./heights.mjs";
 
 // Indices 0–8 matching PF1 size.value; SIZE_ORDER[size.value] gives the string key.
 const SIZE_ORDER = ["fine", "dim", "tiny", "sm", "med", "lg", "huge", "grg", "col"];
@@ -120,7 +120,6 @@ export async function applyHeightsToActor(actor, options = {}) {
 }
 
 async function applyHeights(actor, { force = false } = {}) {
-  if (!heightsReady()) return;
   if (!force && !inputsChanged(actor)) return;
 
   const current = getCurrentInputs(actor);

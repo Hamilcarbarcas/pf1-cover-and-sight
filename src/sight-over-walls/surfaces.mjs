@@ -13,10 +13,14 @@
 import { floorRegions, CHANGED_HOOK as FLOOR_CHANGED_HOOK } from "../floor-height/floor-height.mjs";
 
 import { MODULE_ID } from "../const.mjs";
-import { eyeOf, heightsReady } from "../heights/heights.mjs";
+import { eyeOf } from "../heights/heights.mjs";
 
-// Ground outside every surface; v13 has no levels (floor-height's BASE_FLOOR).
-const GROUND = 0;
+// Ground outside every surface: the viewed level's base (floor-height's base floor). Surfaces, roofs
+// and umbras are modeled within the viewed level only (v14-migration plan, CS-7).
+const groundElevation = () => globalThis.canvas?.level?.elevation.base ?? 0;
+
+/** Whether a tile or region belongs to the viewed level. */
+export const onViewedLevel = (doc) => !canvas.level || doc.includedInLevel(canvas.level);
 
 /* -------------------------------------------- */
 /*  Tile outlines (§ 12.2)                      */
@@ -242,10 +246,10 @@ let generation = 0;
 
 const stats = { listBuilds: 0, partitionBuilds: 0, partitionHits: 0, lastList: null, lastPartition: null };
 
-// Which tiles are surfaces: every visible, fully opaque tile above the ground (§ 13.1). A tile below
-// full opacity shows what is under it, so it is no horizontal wall.
+// Which tiles are surfaces: every visible, fully opaque tile above the ground on the viewed level
+// (§ 13.1). A tile below full opacity shows what is under it, so it is no horizontal wall.
 export const isSurfaceTile = (doc) => !doc.hidden && (doc.alpha >= 1) && Number.isFinite(doc.elevation)
-  && (doc.elevation > GROUND);
+  && (doc.elevation > groundElevation()) && onViewedLevel(doc);
 
 // § 13.2.1: gaps in a surface's art narrower than this, in grid squares, are closed.
 const SURFACE_CLOSE_SQUARES = 0.5;
@@ -289,6 +293,7 @@ function tileSurface(tile) {
 }
 
 function regionSurface(region, top) {
+  if (!onViewedLevel(region)) return null;
   const polygons = region.polygons.filter((p) => p.points.length >= 6);
   if (!polygons.length) return null;
   const bounds = region.bounds;
@@ -440,7 +445,7 @@ function buildPartition(below) {
     ops++;
     ground = fromPaths(difference(toPaths([scene]), toPaths(below.flatMap((s) => s.polygons))));
   }
-  if (ground.length) cells.push(cellOf(null, GROUND, ground));
+  if (ground.length) cells.push(cellOf(null, groundElevation(), ground));
   stats.partitionBuilds++;
   stats.lastPartition = { below: below.length, cells: cells.length, ops, ms: +(performance.now() - t0).toFixed(2) };
   return cells;
@@ -559,7 +564,6 @@ function onRefreshTile(tile, flags) {
 }
 
 Hooks.once("init", () => {
-  if (!heightsReady()) return;
   for (const hook of ["createTile", "updateTile", "deleteTile", "canvasReady", FLOOR_CHANGED_HOOK]) {
     Hooks.on(hook, invalidate);
   }

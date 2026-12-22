@@ -22,8 +22,17 @@ const SETTING_TILES = "stepOntoTiles";
 /** Fired with the new generation whenever floors may have changed. */
 export const CHANGED_HOOK = `${MODULE_ID}.floorHeightChanged`;
 
-// v13 has no levels, so ground outside every floor region is 0 (§ 7 for v14).
+// Ground outside every floor region is the base of the level a token stands on (§ 7). A scene with no
+// level to go by has its ground at 0.
 const BASE_FLOOR = 0;
+
+/** A scene's level by id, or by default the viewed level on the viewed scene, else its initial level. */
+function levelOf(scene, level) {
+  if (level && (typeof level !== "string")) return level;
+  if (level) return scene.levels?.get(level) ?? null;
+  if (scene.isView && canvas.level) return canvas.level;
+  return scene.initialLevel ?? null;
+}
 
 // Crossings this close to a segment's ends belong to the neighboring segment.
 const T_EPSILON = 1e-6;
@@ -59,7 +68,7 @@ function tilesEnabled() {
   return tilesCache;
 }
 
-// Floor regions per scene id, highest top first, so the first containing one wins.
+// Floor regions per scene and level, highest top first, so the first containing one wins.
 const index = new Map();
 let generation = 0;
 const warned = new Set();
@@ -82,12 +91,21 @@ function warnNoTop(region) {
   if (game.user.isGM) ui.notifications.warn(message);
 }
 
-/** @returns {{region: RegionDocument, bottom: number, top: number, castShadows: boolean}[]} */
-function floorsOf(scene) {
-  let floors = index.get(scene.id);
+/**
+ * The floor regions on one level of a scene, with that level's base as `floors.base`.
+ * @param {Scene} scene
+ * @param {Level|string} [level]  See {@link levelOf}.
+ * @returns {{region: RegionDocument, bottom: number, top: number, castShadows: boolean}[] & {base: number}}
+ */
+function floorsOf(scene, level) {
+  const on = levelOf(scene, level);
+  const key = `${scene.id}.${on?.id ?? ""}`;
+  let floors = index.get(key);
   if (floors) return floors;
   floors = [];
+  floors.base = on?.elevation.base ?? BASE_FLOOR;
   for (const region of scene.regions) {
+    if (on && !region.includedInLevel(on)) continue;
     const behaviors = region.behaviors.filter((b) => FLOOR_TYPES.has(b.type) && !b.disabled);
     if (!behaviors.length) continue;
     // § 2: the region's own top is the floor.
@@ -103,7 +121,7 @@ function floorsOf(scene) {
     floors.push({ region, bottom, top, castShadows });
   }
   floors.sort((a, b) => b.top - a.top);
-  index.set(scene.id, floors);
+  index.set(key, floors);
   return floors;
 }
 
@@ -118,22 +136,23 @@ function floorIn(floors, point, elevation = Infinity) {
     if (!region.bounds.contains(point.x, point.y)) continue;
     if (region.polygonTree.testPoint(point)) return top;
   }
-  return BASE_FLOOR;
+  return floors.base ?? BASE_FLOOR;
 }
 
-/** The floor regions on a scene, highest top first (sight-over-walls' surfaces). */
-export function floorRegions(scene = canvas?.scene) {
+/** The floor regions on a scene's level (the viewed one by default), highest top first (sight-over-walls' surfaces). */
+export function floorRegions(scene = canvas?.scene, level) {
   if (!scene || !isEnabled()) return [];
-  return floorsOf(scene);
+  return floorsOf(scene, level);
 }
 
 /**
  * The floor elevation at a point on a scene. Given an elevation, only regions whose bottom is at or
  * below it count, so a point under a raised walkway answers the ground (§ 2.2).
  */
-export function floorAt(point, scene = canvas?.scene, elevation = Infinity) {
-  if (!scene || !isEnabled()) return BASE_FLOOR;
-  return floorIn(floorsOf(scene), point, elevation);
+export function floorAt(point, scene = canvas?.scene, elevation = Infinity, level) {
+  if (!scene) return BASE_FLOOR;
+  if (!isEnabled()) return levelOf(scene, level)?.elevation.base ?? BASE_FLOOR;
+  return floorIn(floorsOf(scene, level), point, elevation);
 }
 
 /* -------------------------------------------- */
@@ -152,13 +171,14 @@ export function registerStepTiles(provider) {
 }
 
 /**
- * What a token can stand on in its scene: the floor regions, and the low tiles in the same shape,
- * highest top first. Tiles need their art, so only the viewed scene has any.
+ * What a token can stand on in its scene on one level (its own by default): the floor regions, and
+ * the low tiles in the same shape, highest top first. Tiles need their art, so only the viewed level
+ * has any.
  */
-function groundFor(doc) {
+function groundFor(doc, level = doc._source.level) {
   const scene = doc.parent;
-  const ground = { doc, floors: floorsOf(scene), tiles: [] };
-  if (!stepTiles || !tilesEnabled() || (scene !== canvas?.scene)) return ground;
+  const ground = { doc, level, floors: floorsOf(scene, level), tiles: [] };
+  if (!stepTiles || !tilesEnabled() || (scene !== canvas?.scene) || (canvas.level && (level !== canvas.level.id))) return ground;
   ground.tiles = stepTiles().map(({ elevation, bounds, polygons, contains }) => ({ top: elevation,
     region: { bounds, polygons, polygonTree: { testPoint: contains } } })).sort((a, b) => b.top - a.top);
   return ground;
@@ -244,12 +264,11 @@ function profile(a, b, ground, elevation) {
  * Insert a zero-cost `displace` hop wherever a standing token's path crosses a floor change.
  * @returns {object[]|null} The edited waypoints, or null when nothing changed
  */
-function followFloors(doc, waypoints, ground) {
-  const { floors } = ground;
+function followFloors(doc, waypoints, groundOf) {
   const s = doc._source;
   const grid = doc.parent.grid;
-  let prev = { x: s.x, y: s.y, elevation: s.elevation, width: s.width, height: s.height, shape: s.shape,
-    action: doc.movementAction };
+  let prev = { x: s.x, y: s.y, elevation: s.elevation, width: s.width, height: s.height, depth: s.depth,
+    shape: s.shape, level: s.level, action: doc.movementAction };
   const out = [];
   let edited = false;
 
@@ -257,9 +276,18 @@ function followFloors(doc, waypoints, ground) {
     // Resolved the way core cleans waypoints: anything unset carries over from the previous one.
     const next = {
       x: raw.x ?? prev.x, y: raw.y ?? prev.y, elevation: raw.elevation ?? prev.elevation,
-      width: raw.width ?? prev.width, height: raw.height ?? prev.height, shape: raw.shape ?? prev.shape,
-      action: raw.action ?? prev.action
+      width: raw.width ?? prev.width, height: raw.height ?? prev.height, depth: raw.depth ?? prev.depth,
+      shape: raw.shape ?? prev.shape, level: raw.level ?? prev.level, action: raw.action ?? prev.action
     };
+
+    // A step onto another level is the user's (or core's level change), like an elevation change.
+    if (next.level !== prev.level) {
+      out.push(raw);
+      prev = next;
+      continue;
+    }
+    const ground = groundOf(next.level);
+    const { floors } = ground;
 
     // `displace` is core's own repositioning, and these hops. A relocation that lands inside a floor
     // region, below its top, is put on the top: core's Teleport Token clamps the arriving elevation
@@ -318,8 +346,8 @@ function followFloors(doc, waypoints, ground) {
         const at = lerp(prev, next, run.t);
         const x = Math.round(at.x);
         const y = Math.round(at.y);
-        out.push({ x, y, elevation, width: next.width, height: next.height, shape: next.shape,
-          action: next.action });
+        out.push({ x, y, elevation, width: next.width, height: next.height, depth: next.depth,
+          shape: next.shape, level: next.level, action: next.action });
         out.push({ x, y, elevation: run.floor, action: "displace" });
         elevation = run.floor;
         edited = true;
@@ -346,23 +374,24 @@ function followFloors(doc, waypoints, ground) {
  * which interpolates a collision point's elevation from these values. § 9.
  * @returns {{waypoints: object[], normalized: boolean}}
  */
-function resolveWaypoints(doc, waypoints, ground) {
+function resolveWaypoints(doc, waypoints, groundOf) {
   const s = doc._source;
   const grid = doc.parent.grid;
-  let prev = { x: s.x, y: s.y, elevation: s.elevation, width: s.width, height: s.height, shape: s.shape,
-    action: doc.movementAction };
+  let prev = { x: s.x, y: s.y, elevation: s.elevation, width: s.width, height: s.height, depth: s.depth,
+    shape: s.shape, level: s.level, action: doc.movementAction };
   let normalized = false;
   const out = waypoints.map((raw) => {
     const next = {
       ...raw,
       x: raw.x ?? prev.x, y: raw.y ?? prev.y, elevation: raw.elevation ?? prev.elevation,
-      width: raw.width ?? prev.width, height: raw.height ?? prev.height, shape: raw.shape ?? prev.shape,
-      action: raw.action ?? prev.action
+      width: raw.width ?? prev.width, height: raw.height ?? prev.height, depth: raw.depth ?? prev.depth,
+      shape: raw.shape ?? prev.shape, level: raw.level ?? prev.level, action: raw.action ?? prev.action
     };
-    const snapOnly = raw.snapped && (next.elevation !== prev.elevation)
+    const snapOnly = raw.snapped && (next.level === prev.level) && (next.elevation !== prev.elevation)
       && (next.elevation === snapElevation(prev.elevation, grid));
     if (snapOnly) {
       const center = doc.getCenterPoint(prev);
+      const ground = groundOf(prev.level);
       if (isStanding(ground, standAt(ground, center, prev.elevation), center, prev.elevation)) {
         next.elevation = prev.elevation;
         normalized = true;
@@ -383,7 +412,8 @@ function resolveWaypoints(doc, waypoints, ground) {
 function constrained(doc, waypoints, constrainOptions) {
   if (!doc.rendered || constrainOptions?.ignoreWalls) return null;
   const s = doc._source;
-  const origin = { x: s.x, y: s.y, elevation: s.elevation, width: s.width, height: s.height, shape: s.shape };
+  const origin = { x: s.x, y: s.y, elevation: s.elevation, width: s.width, height: s.height, depth: s.depth,
+    shape: s.shape, level: s.level };
   // Cost is left to core: terrain costs do not move wall collisions.
   const [path, wasConstrained] = doc.object.constrainMovementPath([origin, ...waypoints],
     { ...constrainOptions, preview: false, ignoreCost: true });
@@ -396,8 +426,13 @@ function applyFloors(doc, changed, options) {
   if (!isEnabled() || options.isUndo || options.isPaste) return;
   const scene = doc.parent;
   if (!scene) return;
-  const ground = groundFor(doc);
-  if (!ground.floors.length && !ground.tiles.length) return;
+  // What the token can stand on, per level the path is on.
+  const grounds = new Map();
+  const groundOf = (level) => {
+    let ground = grounds.get(level);
+    if (!ground) grounds.set(level, (ground = groundFor(doc, level)));
+    return ground;
+  };
 
   // Every interactive route arrives as waypoints, edited here before core reads and freezes them.
   // A plain position update (a macro, the API) gets the waypoint core would infer for it, so it
@@ -409,18 +444,22 @@ function applyFloors(doc, changed, options) {
     const s = doc._source;
     requested = [{
       x: changed.x ?? s.x, y: changed.y ?? s.y,
-      width: changed.width ?? s.width, height: changed.height ?? s.height, shape: changed.shape ?? s.shape,
+      width: changed.width ?? s.width, height: changed.height ?? s.height, depth: changed.depth ?? s.depth,
+      shape: changed.shape ?? s.shape, level: changed.level ?? s.level,
       snapped: false, explicit: false, checkpoint: true
     }];
   }
+  const levels = new Set([doc._source.level, ...requested.map((w) => w.level).filter(Boolean)]);
+  if (![...levels].some((level) => groundOf(level).floors.length || groundOf(level).tiles.length)) return;
 
-  const resolved = resolveWaypoints(doc, requested, ground);
-  const walked = constrained(doc, resolved.waypoints, movement?.constrainOptions);
+  const resolved = resolveWaypoints(doc, requested, groundOf);
+  // Core also takes constrain options at the top level of the update options.
+  const walked = constrained(doc, resolved.waypoints, movement?.constrainOptions ?? options.constrainOptions);
   // Stopped before taking a step: core will find the same, and there is nothing to follow.
   if (walked && !walked.length) return;
 
   const path = walked ?? resolved.waypoints;
-  const edited = followFloors(doc, path, ground);
+  const edited = followFloors(doc, path, groundOf);
   // Nothing to change: leave the request as made, and core's own wall check reaches the same stop.
   if (!edited && !resolved.normalized) return;
 
@@ -486,8 +525,9 @@ Hooks.once("init", () => {
   };
   CONFIG.RegionBehavior.typeIcons[BEHAVIOR_TYPE] = "fa-solid fa-stairs";
 
+  // A level's base is the ground outside its floors.
   for (const hook of ["createRegion", "updateRegion", "deleteRegion",
-    "createRegionBehavior", "updateRegionBehavior", "deleteRegionBehavior"]) {
+    "createRegionBehavior", "updateRegionBehavior", "deleteRegionBehavior", "createLevel", "updateLevel", "deleteLevel"]) {
     Hooks.on(hook, invalidate);
   }
 });
@@ -504,10 +544,13 @@ Hooks.once("setup", () => {
 
 /** Console and API surface (pf1-cover-and-sight `api.floorHeight`). */
 export const floorHeightApi = {
-  /** The floor elevation at a point, on the viewed scene unless one is given; for feet at `elevation` if given. */
-  floorAt: (point, scene, elevation) => floorAt(point, scene, elevation),
-  /** The floor regions on a scene, highest first. */
-  regions: (scene = canvas?.scene) => (scene ? floorsOf(scene).map(({ region, bottom, top, castShadows }) =>
+  /**
+   * The floor elevation at a point, on the viewed scene unless one is given; for feet at `elevation` if
+   * given; on `level` (a Level or its id), else the viewed level, else the scene's initial level.
+   */
+  floorAt: (point, scene, elevation, level) => floorAt(point, scene, elevation, level),
+  /** The floor regions on a scene's level, highest first. */
+  regions: (scene = canvas?.scene, level) => (scene ? floorsOf(scene, level).map(({ region, bottom, top, castShadows }) =>
     ({ id: region.id, name: region.name, bottom, top, castShadows })) : []),
   /** Where a token stands now, and how high it can step: for "why didn't it step up?". */
   explain(token) {

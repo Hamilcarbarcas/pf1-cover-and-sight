@@ -4,11 +4,12 @@
 
 ## Requirements
 
-- Foundry VTT v13
-- Pathfinder 1e system v11.11
+- Foundry VTT v14
+- Pathfinder 1e system v12.0
 - [libWrapper](https://github.com/ruipin/fvtt-lib-wrapper)
-- [Wall Height](https://github.com/theripper93/wall-height), optional: without it this module provides wall and token heights itself
-  ([Wall and token heights](#wall-and-token-heights)).
+- Not [Wall Height](https://github.com/theripper93/wall-height): this module provides wall and token heights
+  itself, from Wall Height's data ([Wall and token heights](#wall-and-token-heights)). Leave Wall Height
+  disabled; the two conflict.
 - [PF1 Lighting](https://github.com/Hamilcarbarcas/pf1-lighting), recommended: wall umbras, raised-tile
   reveals, and roofs seen from above need it. Without it, seeing over walls still works.
 
@@ -78,8 +79,7 @@ right behind it stays hidden, and so does anyone crouched there.
 
 ### What changes
 
-The height filter (Wall Height's, or this module's without it) gives each token's vision a single
-height, its eye level. A wall below that eye is
+This module's height filter gives each token's vision a single height, its eye level. A wall below that eye is
 ignored completely, and a wall that reaches it blocks completely. So a raised token sees over a
 wall, but a token below the top of that wall can never see the raised one back, however far away
 it stands.
@@ -225,6 +225,8 @@ as **Whole tile**, seeing its near side shows its far side through the building.
 - **A token whose eyes are above a roof sees the roof, not the rooms**, even standing under it: the
   roof does not fade or cut away for it. A creature tall enough to put its eyes through a roof sees
   only roofs.
+- **One scene level at a time.** Sight over walls, umbras, roofs and raised tiles work within the level
+  you are viewing. A token on another level gets no second look over walls.
 
 ## Floor Height
 
@@ -271,6 +273,12 @@ a 5 ft step and costs no extra movement. Undoing the move undoes the hop.
 
 Regions can overlap. Where they do, the highest top wins: a crate on a stage lifts a token to the
 crate's height while it stands on the crate, and back down to the stage when it steps off.
+
+### Scene levels
+
+A Floor Height region counts only on the levels it is in. Off every floor, the ground is the bottom of
+the token's level, so walking off a balcony floor on an upper level lands on that level's floor, not
+at 0. A move onto another level is left as made.
 
 ### Walkways and bridges
 
@@ -334,32 +342,36 @@ Either way, tokens still step up onto it.
 ## Tile options
 
 Tile settings: solid tiles that carry their own walls, and overhead behaviors that replace Better
-Roofs (tiles that fade together, a switch for Foundry's hover fade, and a roof that cuts away along
-your tokens' sight from outside but fades whole once a token is under it).
+Roofs (tiles that fade together, and a switch for Foundry's hover fade).
 
 **Better Roofs must be disabled.** While it is active these options stay off, and the GM gets a
 warning on load. Both would change the same fading behavior.
 
 ### The tile sheet
 
-Five fields on a tile's **Overhead** tab, right under **Occlusion Mode**:
+Four fields on a tile's **Overhead** tab, right under **Occlusion Modes**:
 
 | Field | Does |
 | --- | --- |
-| **Solid** | On by default. The tile gets walls around its art, from the floor beneath it up to its elevation, which everything in the game treats as walls you drew: they block vision, light, sound, and movement, by height. They move, turn, resize, and change height with the tile, and vanish when it is deleted. Tokens step onto it when it is within their Vault Height ([Stepping onto tiles](#stepping-onto-tiles)). Set a crate's elevation to its height. **Uncheck it for roofs**, or the roof's overhanging edge becomes a wall that keeps tokens out of the building. |
+| **Solid** | On by default. The tile gets walls around its art, from the floor beneath it up to its elevation, which everything in the game treats as walls you drew: they block vision, light, darkness, sound, and movement, by height. They move, turn, resize, and change height with the tile, and vanish when it is deleted. Tokens step onto it when it is within their Vault Height ([Stepping onto tiles](#stepping-onto-tiles)). Set a crate's elevation to its height. **Uncheck it for roofs**, or the roof's overhanging edge becomes a wall that keeps tokens out of the building. |
 | **Reveal** | *Whole tile* (default), *Seen part*, or *Off*: how this tile shows over walls to a token whose eyes are below it. See [Raised tiles](#raised-tiles). Replaces Better Roofs' *Reveals Fog of War*, lit by real lights and never explored. |
-| **Fade When Under** | Shown for **Vision** occlusion only. From outside, the roof cuts away only where your tokens can see, as Vision normally does. Once one of your tokens is under it, the whole roof fades, so the building's whole interior shows. |
 | **Occlusion Link** | Any name. Tiles sharing it fade together when a *link source* among them fades. |
 | **Link Source** | Marks this tile as one that makes the others with its link fade. A tile that is not a source fades with them but does not set them off. |
 
 Typical use: a two-part roof, with both parts sharing a link and both marked as sources, so walking
 under either fades both.
 
+**A roof that cuts away along your tokens' sight from outside but fades whole once a token is under
+it** (this module's *Fade When Under* on Foundry v13) is Foundry's own now: pick both **Fade** and
+**Vision** in **Occlusion Modes**. The migration below converts tiles that had it.
+
 ### Which tokens fade tiles
 
 For players, only the tokens they control fade overhead tiles while they control any. With none
-controlled, every token they own does, as in Foundry. So a token left inside a building no longer
-fades the roof while you control another standing on it. The GM's tokens behave as in Foundry.
+controlled, every token they own that is not hidden does. So a token left inside a building no longer
+fades the roof while you control another standing on it, and a roof doesn't open over every token in
+view, as Foundry's own default for players would. Holding the highlight key, and the GM's tokens,
+behave as in Foundry.
 
 ### Moving from Better Roofs
 
@@ -372,11 +384,11 @@ Better Roofs' settings are not carried over; re-enter them on each tile:
 
 ### Known limits
 
-- **Fade When Under lags a token by a moment.** Foundry waits 50 ms before deciding a token is under
-  a tile, so the switch from cut-away to faded follows that.
-- **A token counts as under a roof by its own footprint**, the same test Foundry uses for Fade.
-- **Solid only for visible, fully opaque tiles above the ground.** A hidden, see-through, or
-  floor-level tile gets no walls.
+- **A Fade and Vision roof fades whole a moment after a token goes under it.** Foundry waits 50 ms
+  before deciding a token is under a tile.
+- **Solid only for visible, fully opaque tiles above the ground of their level.** A hidden,
+  see-through, or floor-level tile gets no walls. A tile on several levels gets walls on each, from
+  that level's floor.
 - **Low walls do not stop walking.** Like any wall with a height, a solid tile only blocks a token
   whose height it fully covers: a 3 ft crate stops sight over it at low eye heights, not a Medium
   token's movement. Draw a wall for a crate that must block movement.
@@ -460,12 +472,13 @@ own senses:
 
 - **Can't perceive it at all:** total concealment. Out of sight range, in darkness without
   darkvision, invisible without see invisibility, behind a curtain, or hidden from that observer by
-  PF1 Selective Vision (Stealth).
+  PF1 Selective Vision (Stealth). Walls that give cover, and creatures in the way, don't count here:
+  they give cover, never concealment.
 - **Dim light,** seen only by light (no darkvision reaching it): concealment. Low-light vision counts
   through PF1 Lighting's own light levels. The light level is the one most of the target is in.
 - **Behind walls that hide but don't stop attacks:** concealment, when such walls hide at least half
   the target, judged with the same four lines as cover. A curtain or illusory wall (blocks sight,
-  not movement), or vegetation drawn as limited sight with Line of Effect set to None or Cover only.
+  not movement), or vegetation drawn as limited sight with Line of Effect set to None.
   Never in adjacent melee.
 - **Blindsight or tremorsense** reaching the target: no concealment from any of these, and
   invisibility doesn't count.
@@ -503,10 +516,10 @@ describe a relationship between two tokens rather than the creature itself:
 | Teal eye, low vision | Concealment |
 | Teal eye struck through, on black | Total concealment (shown only when the token is drawn at all) |
 
-Totals are drawn inverted, the color on a black square, so they stand out. They're not buffs or
+Totals are drawn inverted, the color on a black square, so they stand out. Point at an icon for its name and effect. They're not buffs or
 effects, and only you see them. Adjacent tokens use the melee rules, others the ranged ones. With
-several tokens selected, nothing is shown. The icons update a moment after anything moves or
-changes: tokens, walls and doors, lights, regions, conditions and buffs.
+several tokens selected, nothing is shown. The icons update a moment after anything changes
+(tokens, walls and doors, lights, regions, conditions and buffs), and once a moving token has stopped.
 
 **In god's eye,** when no token's vision is being drawn (the scene's token vision off, or a GM whose
 selected token doesn't become their view, as pf1-lighting's GM observer setting allows), the token
@@ -542,15 +555,17 @@ since cover adds to AC, not CMD.
   starts concealment at None.
 - An attack with no dialog (shift-click, NPC auto-rolls) uses the worked-out choices; total cover
   doesn't ask.
+- **A target on another scene level** gets no cover or concealment worked out; hover the heading to see
+  it named. Choose by hand if it matters.
 
 ## Token heights
 
 ### Wall and token heights
 
-Wall tops and bottoms, each token's Token Height, and each light's and sound's Range Top are stored in
-[Wall Height](https://github.com/theripper93/wall-height)'s data on walls, tokens, lights, sounds and scenes. While Wall Height is active, it does the
-height work. When it is not, this module does the same from the same data, so nothing is converted
-either way and you can turn Wall Height back on at any time:
+Foundry v14 has scene levels but no wall heights, and Wall Height has no v14 version, so this module
+does the height work. Wall tops and bottoms, each token's Token Height, and each light's and sound's
+Range Top stay where [Wall Height](https://github.com/theripper93/wall-height) stored them, so a world
+from Foundry v13 needs no conversion:
 
 - A wall stops a token's sight and light only if it reaches the token's eye, and stops its movement
   only if it reaches above the token's Vault Height (or Token Height). Lights and sounds pass over or
@@ -559,16 +574,18 @@ either way and you can turn Wall Height back on at any time:
   light and sound configuration has Range Top, and **Scene Config** has a switch that turns heights
   off for that scene.
 - On the Walls layer, each wall with a height is labeled top / bottom.
+- A token is seen at its eye height too, so senses with a short range measure from eye to eye.
+- A door with a bottom is drawn at that height, above the floor it stands on.
 
-Wall Height's token height settings are copied into this module's (see [Settings](#settings))
-whenever a GM loads the world with Wall Height on, and on the first load without it, so eye heights
-don't change when you switch.
+Wall Height's token height settings are copied into this module's (see [Settings](#settings)) the first
+time a GM loads the world, so eye heights don't change. This module does not set Foundry's own token
+**Depth**; eye and vault heights come from Token Height and Vault Height as before.
 
 Not carried over from Wall Height: its *advanced lighting* switch (every light here uses its own
 height, as Wall Height does with that switch on), and its hiding of darkness regions and door icons by
 the selected token's eye height (door icons here follow this module's roof and umbra rules). Other
 modules that check whether Wall Height itself is active, such as routinglib and Rideable, lose their
-height features without it.
+height features.
 
 ### Vault height
 
@@ -577,12 +594,6 @@ from 5 ft above its feet and can step over any wall whose top is lower than that
 a field added under Token Height in the token's configuration, sets the movement half separately:
 the tallest wall top the token can step over, or tile it can step onto, in units above its feet. A top
 at exactly that height counts. 0 or unset uses Token Height.
-
-With Wall Height active, only a selected token **with vision** sets the eye height ambient lights
-are traced from. Wall Height otherwise falls back to any selected token, so a GM selecting or moving a sightless NPC
-re-traced every light from its eyes, a whole-map flash in the GM's view. With only sightless tokens
-selected, lighting stays as it is with nothing selected. Lights a token carries are unaffected: its
-own light uses its own height, and a PF1 Lighting light effect uses the bearer's eye height.
 
 ### Automatic token heights
 
@@ -625,10 +636,10 @@ edited. An actor whose height can't be worked out keeps whatever its tokens had.
 | **Cover and concealment icons on tokens** | On | Per player. Blue and teal icons on tokens, relative to the token you see through. |
 | **Automatic Token Heights** | On | Works out Token Height and Vault Height from each actor's sheet. |
 | **Default Medium Creature Height (ft)** | 6 | The height of a Medium tall creature with no listed height. |
-| **Automatic Token Height** | On | Shown without Wall Height. A token with no Token Height of its own sees from a height set by its size: multiplier × grid distance × size in squares. Off: the default below. |
-| **Default Token Height** | 6 | Shown without Wall Height. The eye height of a token with no Token Height of its own while automatic height is off. |
-| **Token Height Multiplier** | 0.89 | Shown without Wall Height. Automatic height per square of token size, as a fraction of the grid distance. |
-| **Wall Height Labels** | On | Shown without Wall Height. Labels walls that have a height on the Walls layer. |
+| **Automatic Token Height** | On | A token with no Token Height of its own sees from a height set by its size: multiplier × grid distance × size in squares. Off: the default below. |
+| **Default Token Height** | 6 | The eye height of a token with no Token Height of its own while automatic height is off. |
+| **Token Height Multiplier** | 0.89 | Automatic height per square of token size, as a fraction of the grid distance. |
+| **Wall Height Labels** | On | Labels walls that have a height on the Walls layer. |
 
 ## Moving from Astora Homebrew Mod
 
@@ -648,6 +659,10 @@ These features used to be part of Astora Homebrew Mod. On a world that used them
   Floor Height behaviors made by astora-mod show as **Floor Height (legacy)** until migrated; the
   migration replaces each with this module's Floor Height, keeping its name and its Affects Sight setting.
 
+  The same migration turns a tile's *Fade When Under* (from Foundry v13) into Foundry's **Fade** and
+  **Vision** occlusion modes together, and removes the old setting. Until it runs, such a tile only
+  cuts away along sight.
+
 ## API
 
 Everything is on `game.modules.get("pf1-cover-and-sight").api`. The examples below use
@@ -659,6 +674,10 @@ Everything is on `game.modules.get("pf1-cover-and-sight").api`. The examples bel
 // Trace the sightline between two tokens and list every wall and roof it crosses, with heights,
 // whether the target stands in one of the observer's wall umbras, and any roof hiding it.
 api.sightOverWalls.explain(canvas.tokens.controlled[0], [...game.user.targets][0]);
+
+// Ask pf1-lighting whether a token is seen, counting one seen over a low wall (its own test doesn't).
+// For perceivedAlong, pass the path's centers as a third argument: { points }.
+api.sightOverWalls.seenOverWalls([target], () => lighting.perceive(observer, target));
 
 // Why a door's icon shows or not for the selected token: both test points, each in sight, in an
 // umbra, or under a roof. Replace WALL_ID with the door wall's id.
@@ -714,8 +733,12 @@ api.floorHeight.floorAt({ x: 1200, y: 800 });
 // The floor for feet at 0 there: regions whose bottom is above 0 are overhead, not floor.
 api.floorHeight.floorAt({ x: 1200, y: 800 }, canvas.scene, 0);
 
-// Every floor region on the viewed scene, highest first, with its bottom, top, and whether it casts shadows.
+// On another level (a Level or its id); the viewed level by default.
+api.floorHeight.floorAt({ x: 1200, y: 800 }, canvas.scene, Infinity, "levelId");
+
+// Every floor region on the viewed level, highest first, with its bottom, top, and whether it casts shadows.
 api.floorHeight.regions();
+api.floorHeight.regions(canvas.scene, "levelId");
 ```
 
 ### Tile options API
@@ -736,6 +759,7 @@ api.tileOptions.solidWallStats();
 // otherwise), "melee", "ranged", or "reach".
 const r = api.cover.assess(canvas.tokens.controlled[0], [...game.user.targets][0], { mode: "auto" });
 r.cover.grade;          // "none" | "partial" | "cover" | "improved" | "total"
+r.cover.hard;           // the same, from the walls alone: what's left without creatures' soft cover
 r.cover.ac;             // 0, 2, 4, 8, or null for total
 r.cover.soft;           // the cover comes from a creature in the way
 r.cover.softBy;         // those creatures' token uuids
@@ -820,16 +844,16 @@ await api.heights.applyHeightsToActor(actor);             // prototype + its tok
 await api.heights.applyHeightsToAllActors();              // every world actor (GM)
 ```
 
-Readers, answered by Wall Height while it is active and by this module otherwise. Read heights
-through these rather than `token.losHeight` or the `WallHeight` global, which exist only with Wall
-Height (this module defines `losHeight` too, for modules that still read it).
+Readers. Use these in place of Foundry v13's `token.losHeight` and the `WallHeight` global, which
+no longer exist.
 
 ```js
-api.heights.provider();                // "wall-height" or "pf1-cover-and-sight"
+api.heights.provider();                // "pf1-cover-and-sight"
 api.heights.ready();                   // whether heights work at all
-api.heights.sceneOn(scene);            // the scene's height switch
+api.heights.active(scene);             // the scene's height switch (also sceneOn)
 api.heights.wallBounds(wall);          // { bottom, top }, ±Infinity where unset
 api.heights.edgeBounds(edge);          // the same for a wall edge; other edges are unbounded
+api.heights.ownerOf(edge);             // the WallDocument (or solid tile stand-in) behind an edge
 api.heights.eyeOf(token);              // the elevation a token sees from
 api.heights.eyeHeight(token);          // its eye height above its feet
 api.heights.vaultTopOf(token);         // the highest wall top it steps over
@@ -845,8 +869,8 @@ api.surfaces.registerSolids("my-module.fog", (scene) => []);
 api.surfaces.invalidateSurfaces();      // after the solids change
 api.surfaces.tileShape(tileOrToken);    // the traced outline of an image: { loops }
 
-api.floorRegions(scene);                // [{ region, top, castShadows }], highest first
-api.floorAt({ x, y }, scene);           // ground height at a point
+api.floorRegions(scene, level);         // [{ region, top, castShadows }], highest first; viewed level by default
+api.floorAt({ x, y }, scene, elevation, level);  // ground height at a point
 api.isRoof(tileDocument);               // Restricts Light, fully opaque, not hidden
 ```
 

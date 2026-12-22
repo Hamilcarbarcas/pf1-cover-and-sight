@@ -11,7 +11,9 @@ const WORLD_KEYS = [
 const CLIENT_KEYS = ["umbraWorker"];
 const MIGRATED_SETTING = "legacySettingsMigrated";
 
-const TILE_KEYS = ["solid", "revealMode", "fadeWhenUnder", "occlusionLinkId", "occlusionLinkSource"];
+const TILE_KEYS = ["solid", "revealMode", "occlusionLinkId", "occlusionLinkSource"];
+/** v13's "Fade When Under", in either scope: core's Fade and Vision modes together on v14. */
+const FADE_UNDER_KEY = "fadeWhenUnder";
 const TOKEN_KEYS = ["vaultHeight"];
 const ACTOR_KEYS = ["heightCalcHeight", "heightCalcSize", "heightCalcStature", "heightCalcProne"];
 const EFFECT_KEYS = ["concealedVariant"];
@@ -68,19 +70,41 @@ function copiedFlags(doc, keys) {
 }
 
 /**
- * Copy tile, token, actor, and effect flags into this module's scope and replace legacy Floor Height
- * behaviors with this module's type. Legacy flags are left in place. GM only.
+ * A tile's "Fade When Under" as core modes: Fade added where Vision is set, the flag removed from both
+ * scopes. Null if the tile has no such flag.
+ */
+function fadeUnderUpdate(tile) {
+  const ours = tile.flags?.[MODULE_ID]?.[FADE_UNDER_KEY];
+  const legacy = tile.flags?.[LEGACY_ID]?.[FADE_UNDER_KEY];
+  if ((ours === undefined) && (legacy === undefined)) return null;
+  const update = {};
+  if (ours !== undefined) update[`flags.${MODULE_ID}.${FADE_UNDER_KEY}`] = _del;
+  if (legacy !== undefined) update[`flags.${LEGACY_ID}.${FADE_UNDER_KEY}`] = _del;
+  const M = CONST.OCCLUSION_MODES;
+  const modes = tile.occlusion.modes;
+  if ((ours ?? legacy) && modes.has(M.VISION) && !modes.has(M.FADE)) update["occlusion.modes"] = [...modes, M.FADE];
+  return update;
+}
+
+/**
+ * Copy tile, token, actor, and effect flags into this module's scope, replace legacy Floor Height
+ * behaviors with this module's type, and turn "Fade When Under" into core's Fade + Vision modes.
+ * Other legacy flags are left in place. GM only.
  * @param {object} [options]
  * @param {boolean} [options.dryRun=true]  Report only.
  */
 export async function migrate({ dryRun = true } = {}) {
   if (!game.user.isGM) throw new Error(`${MODULE_ID} | migrate: GM only.`);
-  const report = { dryRun, tiles: 0, tokens: 0, prototypeTokens: 0, actors: 0, effects: 0, floorBehaviors: 0 };
+  const report = { dryRun, tiles: 0, fadeWhenUnder: 0, tokens: 0, prototypeTokens: 0, actors: 0, effects: 0, floorBehaviors: 0 };
   // Concealed variants on effects of world actors and of unlinked tokens.
   const effectActors = [...game.actors];
 
   for (const scene of game.scenes) {
-    const tiles = scene.tiles.map((t) => ({ _id: t.id, ...copiedFlags(t, TILE_KEYS) })).filter((u) => Object.keys(u).length > 1);
+    const tiles = scene.tiles.map((t) => {
+      const fade = fadeUnderUpdate(t);
+      if (fade) report.fadeWhenUnder++;
+      return { _id: t.id, ...copiedFlags(t, TILE_KEYS), ...fade };
+    }).filter((u) => Object.keys(u).length > 1);
     const tokens = scene.tokens.map((t) => ({ _id: t.id, ...copiedFlags(t, TOKEN_KEYS) })).filter((u) => Object.keys(u).length > 1);
     report.tiles += tiles.length;
     report.tokens += tokens.length;
