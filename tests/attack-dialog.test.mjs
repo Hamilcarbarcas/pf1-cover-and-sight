@@ -47,6 +47,7 @@ globalThis.game = {
 const edges = [];
 const tokens = [];
 globalThis.canvas = {
+  ready: true,
   grid: { isSquare: true, size: S },
   dimensions: { distancePixels: S / 5, distance: 5, size: S },
   edges: { getEdges: () => new Set(edges) },

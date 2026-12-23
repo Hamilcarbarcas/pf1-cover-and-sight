@@ -14,10 +14,10 @@
 // Derived values (from resolved height H):
 //   visionHeight = H × 0.95   (wall-height tokenHeight flag)
 //   vaultHeight  = H ÷ 3      (vaultHeight flag)
-//   When the actor has the prone condition, H is divided by 3 first, halving both values.
+//   When the actor is lying down (prone, dead, unconscious), H is divided by 3 first.
 //
 // Idempotency: the four inputs used for the last calculation (height string, size.value,
-// stature, prone) are stored as flags on the actor. Every trigger compares current actor
+// stature, lying down) are stored as flags on the actor. Every trigger compares current actor
 // values against those stored inputs and skips if nothing changed. This makes it safe to
 // fire from multiple hooks without timing concerns or redundant DB writes.
 //
@@ -27,7 +27,7 @@
 //   applyHeightsToAllActors()           → force-applies to every actor in game.actors
 
 import { MODULE_ID, LEGACY_ID } from "../const.mjs";
-import { WALL_HEIGHT_ID, heightsReady } from "./heights.mjs";
+import { WALL_HEIGHT_ID, heightsReady, lyingDown } from "./heights.mjs";
 
 // Indices 0–8 matching PF1 size.value; SIZE_ORDER[size.value] gives the string key.
 const SIZE_ORDER = ["fine", "dim", "tiny", "sm", "med", "lg", "huge", "grg", "col"];
@@ -85,7 +85,7 @@ function getCurrentInputs(actor) {
     height:  actor.system?.details?.height  ?? null,
     size:    actor.system?.traits?.size?.value ?? null,
     stature: actor.system?.traits?.stature  ?? "tall",
-    prone:   actor.system?.conditions?.prone ?? false,
+    prone:   lyingDown(actor),
   };
 }
 
@@ -108,7 +108,20 @@ function tokenGone(actor) {
   return !token?.parent?.tokens.get(token.id);
 }
 
-export async function applyHeightsToActor(actor, options = {}) {
+// One at a time per actor: going from unconscious to dead deletes one effect and creates the other, and
+// a second run reading the inputs stored by a first still being written would skip as unchanged.
+const running = new Map();
+
+export function applyHeightsToActor(actor, options = {}) {
+  const key = actor.uuid;
+  const next = (running.get(key) ?? Promise.resolve()).catch(() => {}).then(() => applyInTurn(actor, options));
+  running.set(key, next);
+  const done = () => { if (running.get(key) === next) running.delete(key); };
+  next.then(done, done);
+  return next;
+}
+
+async function applyInTurn(actor, options) {
   if (tokenGone(actor)) return;
   try {
     await applyHeights(actor, options);
@@ -211,23 +224,31 @@ Hooks.on("updateActor", (actor, changes) => {
   void applyHeightsToActor(actor);
 });
 
-// Prone condition: stored as an ActiveEffect with statuses.has("prone").
-// PF1 blocks system.conditions from ever appearing in updateActor changes,
-// so we must watch for the underlying AE being created or deleted.
-function onProneEffectChange(effect) {
+// Lying down (heights.mjs `lyingDown`) comes from Active Effects, on the actor or on one of its items (a
+// buff that gives the condition), so their creation, change and deletion are watched. Petrified counts:
+// it decides whether an unconscious creature still stands.
+const LYING_STATUSES = ["prone", "dead", "unconscious", "petrified"];
+const givesLying = (effect) => LYING_STATUSES.some((id) => effect.statuses?.has(id))
+  || !!effect.statuses?.has(CONFIG.specialStatusEffects?.DEFEATED);
+
+function onLyingEffect(effect, changes) {
   if (!isEnabled()) return;
-  if (!effect.statuses?.has("prone")) return;
-  const actor = effect.parent;
+  // An update can take the status away, so one that touches statuses counts whatever is left.
+  if (!givesLying(effect) && !changes?.statuses) return;
+  const actor = effect.parent instanceof Actor ? effect.parent : effect.parent?.actor;
   if (!(actor instanceof Actor)) return;
   void applyHeightsToActor(actor);
 }
-Hooks.on("createActiveEffect", onProneEffectChange);
-Hooks.on("deleteActiveEffect", onProneEffectChange);
+Hooks.on("createActiveEffect", (effect) => onLyingEffect(effect));
+Hooks.on("updateActiveEffect", (effect, changes) => onLyingEffect(effect, changes));
+Hooks.on("deleteActiveEffect", (effect) => onLyingEffect(effect));
 
 // Item-driven size changes (buffs, feats, gear with a size Change): PF1 derives size.value in
 // prepareData() without persisting it, so updateActor never fires with size data for them.
 // Item hooks fire after the actor re-prepares, so size.value is current by the time we read it.
 // The inputsChanged check makes this idempotent – no harm if it fires spuriously.
+const affectsHeight = (item) => item.adjustsSize || item.effects?.some((e) => givesLying(e));
+
 function onSizeItem(item) {
   if (!isEnabled()) return;
   const actor = item.actor;
@@ -236,15 +257,15 @@ function onSizeItem(item) {
 }
 
 Hooks.on("createItem", (item) => {
-  if (item.adjustsSize) onSizeItem(item);
+  if (affectsHeight(item)) onSizeItem(item);
 });
 Hooks.on("deleteItem", (item) => {
-  if (item.adjustsSize) onSizeItem(item);
+  if (affectsHeight(item)) onSizeItem(item);
 });
 Hooks.on("updateItem", (item, changes) => {
   // A Changes edit can add or remove a size Change, so it counts whatever the item holds now.
   const toggled = ["system.active", "system.disabled", "system.equipped", "system.carried"]
     .some((path) => foundry.utils.hasProperty(changes, path));
-  if (foundry.utils.hasProperty(changes, "system.changes") || (toggled && item.adjustsSize)) onSizeItem(item);
+  if (foundry.utils.hasProperty(changes, "system.changes") || (toggled && affectsHeight(item))) onSizeItem(item);
 });
 

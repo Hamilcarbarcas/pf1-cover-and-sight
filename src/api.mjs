@@ -39,7 +39,7 @@ export const api = {
   isRoof,
   /**
    * Wall and token heights, from wall-height while it is active, else from this module (heights.mjs):
-   * `wallBounds(wall)`, `edgeBounds(edge)`, `eyeOf(token)`, `eyeHeight(token)`, `vaultTopOf(token)`,
+   * `wallBounds(wall)`, `edgeBounds(edge)`, `eyeOf(token)`, `eyeHeight(token)`, `vaultTopOf(token)`, `lyingDown(actor)`,
    * `sceneOn(scene)`, `ready()`, `provider()`; and the writers below.
    */
   heights: {

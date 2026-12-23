@@ -182,8 +182,18 @@ export function tokenHeights(token) {
   return { bottom, top: Math.max(top, bottom + 0.01), eye: top };
 }
 
+/**
+ * Whether a creature is on the ground: prone, dead, or unconscious (asleep included). A petrified one
+ * carries PF1's unconscious status too, but a statue stays as it stood.
+ */
+export function lyingDown(actor) {
+  const has = (id) => !!id && !!actor?.statuses?.has(id);
+  if (has("prone") || has("dead") || has(CONFIG.specialStatusEffects?.DEFEATED)) return true;
+  return has("unconscious") && !has("petrified");
+}
+
 /** `api.heights` readers for other modules. */
 export const heightReaders = {
   provider, ready: heightsReady, sceneOn: sceneHeightsOn,
-  wallBounds, edgeBounds, eyeHeight, eyeOf, vaultTopOf,
+  wallBounds, edgeBounds, eyeHeight, eyeOf, vaultTopOf, lyingDown,
 };

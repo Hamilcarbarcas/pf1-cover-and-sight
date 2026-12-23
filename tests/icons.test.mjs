@@ -22,7 +22,10 @@ class BooleanField {
 class Token {}
 let debounced = null;
 globalThis.foundry = {
-  utils: { debounce: (fn) => (debounced = fn) },
+  utils: {
+    debounce: (fn) => (debounced = fn),
+    getProperty: (object, path) => path.split(".").reduce((o, k) => o?.[k], object),
+  },
   data: { regionBehaviors: { RegionBehaviorType: class {} }, fields: { BooleanField } },
   canvas: { placeables: { Token } },
 };
@@ -188,6 +191,26 @@ await test("a target behind bars gets a cover icon, drawn blue in the token's to
   assert.deepEqual(painted, [{ color: 0x2f6fd1, x: S - 20 + 1, y: 1 }]);
   const sprite = t._pf1csLayer.children.find((c) => c instanceof Sprite);
   assert.ok(sprite.k > 0 && sprite.x >= S - 20);
+});
+
+await test("soft cover: its own icon when a creature gives the cover, not when bars already do", () => {
+  const a = token("A", 0, 2);
+  const t = token("T", 6, 2);
+  token("B", 3, 2);
+  canvas.tokens.controlled = [a];
+  const shown = () => {
+    icons.invalidate();
+    debounced();
+    wrappers["foundry.canvas.placeables.Token.prototype._refreshEffects"].call(t, () => {});
+    return icons.iconsApi.current().T;
+  };
+  assert.deepEqual(shown(), [{ kind: "cover", grade: "cover", soft: true }]);
+  const soft = t._pf1csLayer.children.find((c) => c instanceof Sprite).texture;
+  bars(4);
+  t.flagged = null;
+  assert.deepEqual(shown(), [{ kind: "cover", grade: "cover" }]);
+  assert.deepEqual(t.flagged, { refreshEffects: true }, "same grade, other icon: redrawn");
+  assert.notEqual(t._pf1csLayer.children.find((c) => c instanceof Sprite).texture, soft);
 });
 
 await test("nothing in the way, or icons turned off: none", () => {

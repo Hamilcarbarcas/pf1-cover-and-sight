@@ -10,6 +10,10 @@ matching each release tag.
 - **Concealed condition icon and rules page of its own:** the condition now has its own icon and a
   rules page in the new **Cover and Sight Rules** compendium, with no other module needed. Before,
   it showed a plain eye with no rules page unless Astora Homebrew Mod supplied them.
+- **Dead and unconscious creatures count as lying down**, as prone ones do: a third as tall for sight and
+  cover, and soft cover only when larger than the target. A petrified creature still stands.
+- **Soft cover has its own token icon:** cover that comes from a creature in the way shows a person
+  instead of a shield, and its tooltip says so. The AC bonus is unchanged.
 - **Tooltips on the token icons:** point at a cover or concealment icon to see its name and effect
   ("Partial cover: +2 AC").
 - **Tokens step onto low tiles:** a token walking over a Solid tile no higher than its Vault Height rises

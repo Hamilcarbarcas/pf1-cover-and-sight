@@ -2,7 +2,7 @@
 // and tokens as bodies.
 
 import { MODULE_ID } from "../const.mjs";
-import { edgeBounds, tokenHeights } from "../heights/heights.mjs";
+import { edgeBounds, lyingDown, tokenHeights } from "../heights/heights.mjs";
 import { floorRegions } from "../floor-height/floor-height.mjs";
 import { hullBetween, segmentMeetsHull } from "./geometry.mjs";
 
@@ -136,7 +136,7 @@ export function bodyOf(tokenLike) {
     bounds: { x: b.x, y: b.y, width: b.width, height: b.height },
     bottom, top, eye,
     size: Number.isFinite(sizeIndex) ? sizeIndex : MEDIUM,
-    downed: !!(actor?.statuses?.has("prone") || actor?.statuses?.has("dead") || actor?.statuses?.has(CONFIG.specialStatusEffects?.DEFEATED)),
+    downed: lyingDown(actor),
   };
 }
 

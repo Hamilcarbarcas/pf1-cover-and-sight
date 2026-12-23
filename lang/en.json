@@ -12,6 +12,10 @@
         "improved": "Improved cover: +8 AC",
         "total": "Total cover: can't be attacked"
       },
+      "softCover": {
+        "partial": "Partial soft cover (creature in the way): +2 AC",
+        "cover": "Soft cover (creature in the way): +4 AC"
+      },
       "concealment": {
         "normal": "Concealment: 20% miss chance",
         "total": "Total concealment: 50% miss chance"
@@ -53,11 +57,11 @@
         "Hint": "Average of the four lines past walls that block sight but not attacks."
       },
       "SoftCoverDowned": {
-        "Name": "Prone and dead creatures: soft cover only if bigger",
-        "Hint": "A prone or dead creature in the way gives soft cover only when larger than the target by the sizes below."
+        "Name": "Creatures lying down: soft cover only if bigger",
+        "Hint": "A prone, unconscious, or dead creature in the way gives soft cover only when larger than the target by the sizes below."
       },
       "SoftCoverDownedSizes": {
-        "Name": "Sizes larger for prone or dead soft cover",
+        "Name": "Sizes larger for soft cover when lying down",
         "Hint": "1 = a Large corpse covers a Medium creature."
       },
       "SoftCoverBody": {

@@ -440,7 +440,7 @@ token icons come next.
   most cover (+4): **soft cover**. Each is a round body of its own height in the middle of its space
   (60% of its width, a setting), so a line skimming the edge of a neighbor's square doesn't count.
   Not counted: Tiny or smaller creatures, creatures more than one size smaller than the target, and
-  (setting) prone or dead creatures unless they are larger than the target. A **mount** gives no
+  (setting) prone, unconscious, or dead creatures unless they are larger than the target. A **mount** gives no
   cover to its rider, nor to anything its rider attacks (with a riding module that tells this one
   who rides what; astora's Mounting does).
 - **Adjacent melee:** every corner of the attacker's square counts, so its worst corner decides (the
@@ -518,7 +518,9 @@ describe a relationship between two tokens rather than the creature itself:
 | Icon | Means |
 | --- | --- |
 | Blue half shield | Partial cover |
-| Blue shield | Cover (also soft cover) |
+| Blue shield | Cover |
+| Blue person | Partial soft cover: a creature in the way |
+| Blue person with a shield | Soft cover: a creature in the way |
 | Blue shield with a plus | Improved cover |
 | Blue shield struck through, on black | Total cover (seen but can't be attacked, as through a window) |
 | Teal eye, low vision | Concealment |
@@ -616,9 +618,9 @@ its sheet and written to its prototype token and its tokens in every scene:
 2. **Otherwise from size**: **Default Medium Creature Height** doubled per size above Medium and
    halved per size below. Long creatures are half as tall as tall ones of the same size.
 
-Token Height is 95% of that height (the eyes) and Vault Height a third of it. A prone creature counts
-as a third as tall. Heights update when the sheet's height, size, or stature changes, when prone is
-applied or removed, and when an item with a size Change is added, removed, toggled, equipped, or
+Token Height is 95% of that height (the eyes) and Vault Height a third of it. A creature lying down (prone,
+unconscious, or dead) counts as a third as tall; a petrified one still stands. Heights update when the
+sheet's height, size, or stature changes, when one of those conditions is applied or removed, and when an item with a size Change is added, removed, toggled, equipped, or
 edited. An actor whose height can't be worked out keeps whatever its tokens had.
 
 ## Settings
@@ -641,8 +643,8 @@ edited. An actor whose height can't be worked out keeps whatever its tokens had.
 | **Cover starts at (% hidden)** | 50 | |
 | **Improved cover starts at (% hidden)** | 90 | Needs line of effect left. |
 | **Walls conceal from (% hidden)** | 50 | Past walls that block sight but not attacks. |
-| **Prone and dead creatures: soft cover only if bigger** | On | A prone or dead creature in the way gives soft cover only when larger than the target (by the next setting). |
-| **Sizes larger for prone or dead soft cover** | 1 | 1 means a Large corpse covers a Medium creature. |
+| **Creatures lying down: soft cover only if bigger** | On | A prone, unconscious, or dead creature in the way gives soft cover only when larger than the target (by the next setting). |
+| **Sizes larger for soft cover when lying down** | 1 | 1 means a Large corpse covers a Medium creature. |
 | **Creature body for soft cover (% of its space)** | 60 | Lines count only through this round middle of a creature's space. 100 is a circle filling it. |
 | **Cover and concealment icons on tokens** | On | Per player. Blue and teal icons on tokens, relative to the token you see through. |
 | **Automatic Token Heights** | On | Works out Token Height and Vault Height from each actor's sheet. |
@@ -830,7 +832,7 @@ api.attack.FORM_COVER; api.attack.FORM_CONCEALMENT;
 
 ```js
 api.icons.viewer();    // the token this client sees through, or null
-api.icons.current();   // what's shown: { tokenId: [{ kind: "cover" | "concealment", grade }] }
+api.icons.current();   // what's shown: { tokenId: [{ kind: "cover" | "concealment", grade, soft? }] }; soft: true for soft cover
 api.icons.refresh();   // work them out again now
 api.icons.profile();   // one pass timed, for a lag report: a summary (god's eye, tokens, ms spent) and the 25 slowest tokens
 ```
@@ -863,6 +865,7 @@ api.heights.edgeBounds(edge);          // the same for a wall edge; other edges 
 api.heights.eyeOf(token);              // the elevation a token sees from
 api.heights.eyeHeight(token);          // its eye height above its feet
 api.heights.vaultTopOf(token);         // the highest wall top it steps over
+api.heights.lyingDown(actor);          // prone, dead, or unconscious: counted a third as tall
 ```
 
 ### For other modules
