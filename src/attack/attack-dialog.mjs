@@ -211,26 +211,28 @@ function onRender(dialog, form, context, options) {
   const cover = state.cover ?? defaults.cover;
   const concealment = state.concealment ?? defaults.concealment;
 
-  const group = document.createElement("div");
-  group.className = `form-group stacked ${GROUP_CLASS}`;
-  const heading = document.createElement("label");
+  // A fieldset, like PF1's own Miscellaneous group.
+  const group = document.createElement("fieldset");
+  group.className = GROUP_CLASS;
+  const heading = document.createElement("legend");
   heading.textContent = loc("PF1CS.Dialog.Heading", null, "Cover & Concealment");
   heading.dataset.tooltip = defaults.reasons.join("<br>");
-  group.append(heading);
+  const fields = document.createElement("div");
+  fields.className = "pf1cs-dialog-fields";
+  group.append(heading, fields);
 
-  const row = (labelKey, fallback, el) => {
-    const wrap = document.createElement("div");
-    wrap.className = "form-fields";
+  const field = (labelKey, fallback, el) => {
+    const label = document.createElement("label");
     const text = document.createElement("span");
     text.textContent = loc(labelKey, null, fallback);
-    wrap.append(text, el);
-    group.append(wrap);
+    label.append(text, el);
+    fields.append(label);
   };
   // Cover adds to AC, not CMD (Q13): maneuvers show concealment only.
   if (!MANEUVERS.has(actionUse.action.actionType)) {
-    row("PF1CS.Dialog.CoverLabel", "Cover", select(FORM_COVER, COVER_CHOICES, cover, defaults.cover, coverLabel, (v) => (state.cover = v)));
+    field("PF1CS.Dialog.CoverLabel", "Cover", select(FORM_COVER, COVER_CHOICES, cover, defaults.cover, coverLabel, (v) => (state.cover = v)));
   }
-  row("PF1CS.Dialog.ConcealmentLabel", "Concealment", select(FORM_CONCEALMENT, CONCEALMENTS, concealment, defaults.concealment, concealmentLabel, (v) => (state.concealment = v)));
+  field("PF1CS.Dialog.ConcealmentLabel", "Concealment", select(FORM_CONCEALMENT, CONCEALMENTS, concealment, defaults.concealment, concealmentLabel, (v) => (state.concealment = v)));
   if (defaults.noTarget) {
     const hint = document.createElement("p");
     hint.className = "hint";

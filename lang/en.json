@@ -12,6 +12,10 @@
         "improved": "Improved cover: +8 AC",
         "total": "Total cover: can't be attacked"
       },
+      "softCover": {
+        "partial": "Partial soft cover (creature in the way): +2 AC",
+        "cover": "Soft cover (creature in the way): +4 AC"
+      },
       "concealment": {
         "normal": "Concealment: 20% miss chance",
         "total": "Total concealment: 50% miss chance"
@@ -24,41 +28,48 @@
       }
     },
     "Settings": {
+      "Groups": {
+        "Sight": "Sight",
+        "Heights": "Heights",
+        "FloorsTiles": "Floors and tiles",
+        "CoverConcealment": "Cover and concealment",
+        "SoftCover": "Soft cover from creatures"
+      },
       "PartialCover": {
         "Name": "Automatic partial cover",
-        "Hint": "Cover hiding 20% up to half of the target gives +2 AC. Off: +4."
+        "Hint": "Cover hiding less than the threshold for normal cover provides +2 AC."
       },
       "ImprovedCover": {
         "Name": "Automatic improved cover",
-        "Hint": "Cover hiding 90% or more of the target, with line of effect left (an arrow slit), gives +8 AC. Off: +4."
+        "Hint": "Cover hiding most of a target while leaving line of effect (an arrow slit) increases to +8 AC."
       },
       "ThresholdPartial": {
         "Name": "Partial cover starts at (% hidden)",
-        "Hint": "Average of the four lines. Below this: no cover."
+        "Hint": "Above this amount provides partial cover."
       },
       "ThresholdCover": {
         "Name": "Cover starts at (% hidden)",
-        "Hint": "Average of the four lines."
+        "Hint": "Above this amount provides cover."
       },
       "ThresholdImproved": {
         "Name": "Improved cover starts at (% hidden)",
-        "Hint": "Average of the four lines; needs line of effect left."
+        "Hint": "Above this amount provides improved cover."
       },
       "ThresholdConcealment": {
         "Name": "Walls conceal from (% hidden)",
-        "Hint": "Average of the four lines past walls that block sight but not attacks."
+        "Hint": "Minimum amount of coverage from a wall that blocks sight but not movement to provide concealment."
       },
       "SoftCoverDowned": {
-        "Name": "Prone and dead creatures: soft cover only if bigger",
-        "Hint": "A prone or dead creature in the way gives soft cover only when larger than the target by the sizes below."
+        "Name": "Prone creature soft cover",
+        "Hint": "A prone, unconscious, or dead creature in the way gives soft cover only when larger than the target, by the number of sizes below."
       },
       "SoftCoverDownedSizes": {
-        "Name": "Sizes larger for prone or dead soft cover",
-        "Hint": "1 = a Large corpse covers a Medium creature."
+        "Name": "Sizes larger for soft cover when lying down",
+        "Hint": "e.g. at 1, a large corpse provides soft cover for a medium or smaller creature."
       },
       "SoftCoverBody": {
         "Name": "Creature body for soft cover (% of its space)",
-        "Hint": "Lines count only through this round middle of a creature's space, so skimming the edge of its square doesn't. 100 = a circle filling the space."
+        "Hint": "Soft cover checks against a circle this wide rather than a creature's entire space. 100% is a circle that reaches the edges of its space."
       },
       "RelativeIcons": {
         "Name": "Cover and concealment icons on tokens",
@@ -70,11 +81,11 @@
       },
       "RevealTiles": {
         "Name": "Reveal tiles",
-        "Hint": "Raised tiles above a token's eyes show over the walls that hide them, per each tile's Reveal setting. Needs pf1-lighting."
+        "Hint": "Raised tiles above a token's eyes show over the walls that hide them, per each tile's Reveal setting (e.g. the top of a tall pillar)."
       },
       "UmbraFullDepth": {
         "Name": "Wall umbra full-fog height",
-        "Hint": "How high (ft) the hidden part of a wall umbra must reach before it is fogged like ground behind a full wall; lower parts fade lighter. 0 draws every umbra at its lightest. Needs pf1-lighting."
+        "Hint": "How high (ft) the hidden part of a wall umbra must reach before it is fogged like ground behind a full wall; lower parts fade lighter. 0 draws every umbra at its lightest."
       },
       "UmbraSeeHeight": {
         "Name": "Minimum height to see",
@@ -86,7 +97,7 @@
       },
       "WallUmbras": {
         "Name": "Wall umbras",
-        "Hint": "Ground just behind a wall lower than a token's eyes stays fogged, and tokens standing there show only if tall enough to see. Needs pf1-lighting and Sight over walls."
+        "Hint": "Ground just behind a wall lower than a token's eyes stays fogged, and tokens standing there show only if tall enough to see."
       },
       "FloorHeight": {
         "Name": "Floor height",
@@ -94,15 +105,15 @@
       },
       "StepOntoTiles": {
         "Name": "Step onto low tiles",
-        "Hint": "Tokens step up onto Solid tiles no higher than their Vault Height above them, and back down. Needs Floor height on."
+        "Hint": "Tokens step up onto Solid tiles no higher than their Vault Height above them, and back down."
       },
       "AutoTokenHeight": {
-        "Name": "Automatic Token Height",
+        "Name": "Token height from token size",
         "Hint": "A token without its own Token Height sees from a height set by its size: multiplier × grid distance × size in squares × texture scale. Off: the default Token Height below."
       },
       "DefaultTokenHeight": {
         "Name": "Default Token Height",
-        "Hint": "How far above its feet a token without its own Token Height sees from, in scene units, while automatic height is off."
+        "Hint": "How far above its feet a token without its own Token Height sees from, in scene units, when it isn't set by size."
       },
       "TokenHeightMultiplier": {
         "Name": "Token Height Multiplier",
@@ -113,8 +124,16 @@
         "Hint": "On the Walls layer, show each wall's top / bottom where it has either."
       },
       "TokenHeightAutomation": {
-        "Name": "Automatic Token Heights",
+        "Name": "Token heights from actor sheets",
         "Hint": "Automatically set each token's Token Height (where it sees from) and Vault Height from actor data (height string, size, stature)."
+      },
+      "EyeHeightPercent": {
+        "Name": "Eye height (% of creature height)",
+        "Hint": "Token Height, as a share of the creature's height. Changing it updates tokens, except heights set by hand."
+      },
+      "DefaultVaultPercent": {
+        "Name": "Default Vault Height (% of Token Height)",
+        "Hint": "How high tokens step over walls and onto tiles unless given a Vault Height by hand. Changing it updates tokens, except heights set by hand."
       },
       "DefaultMediumHeight": {
         "Name": "Default Medium Creature Height (ft)",
@@ -152,7 +171,7 @@
       },
       "VaultHeight": {
         "Label": "Vault Height",
-        "Hint": "Max wall top this token can step over (units above its feet). Overrides Token Height for movement only. 0 or unset = use Token Height."
+        "Hint": "Max wall top this token can step over (units above its feet). Overrides Token Height for movement only. 0 = the default from this module's settings (now {current})."
       },
       "TokenHeight": {
         "Label": "Token Height",
@@ -239,6 +258,10 @@
         "normal": "Concealment 20%",
         "total": "Total concealment 50%"
       }
+    },
+    "Import": {
+      "Done": "PF1 Cover and Sight: wall and token heights from Wall Height are now this module's own.",
+      "Failed": "PF1 Cover and Sight: some Wall Height data could not be converted ({names}). It is tried again on the next load; see the console (F12)."
     }
   }
 }

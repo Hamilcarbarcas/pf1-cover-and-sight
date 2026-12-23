@@ -2,31 +2,20 @@
 // readers other modules use, go through here.
 //
 // Core v14 has Scene Levels but no numeric wall height, so this module is the height engine
-// (height-engine.mjs). The data keeps the wall-height module's layout for now: `flags.wall-height.top`
-// and `.bottom` on walls, `.tokenHeight` on tokens, `.advancedVision` on scenes. Flags are stored per
-// package id whether or not that package is installed, so worlds carry over with no data change. Moving
-// them under this module's own scope is a later step (v14-migration plan § 5, Step B), done through the
-// constants here.
+// (height-engine.mjs). Heights are this module's flags: `wallTop` and `wallBottom` on walls,
+// `tokenHeight` on tokens, `rangeTop` on lights and sounds, `heights` (the switch) on scenes.
+// migrate.mjs brings them over from the Wall Height module's flags.
 
 import { MODULE_ID, flagOf } from "../const.mjs";
 
-/** The flag scope wall and token heights are stored under (wall-height's layout). */
-export const WALL_HEIGHT_ID = "wall-height";
-
-/** Our world settings for token heights and wall labels, and wall-height's stored key for each. */
-export const SETTING_KEYS = {
-  autoTokenHeight: "autoLOSHeight",
-  defaultTokenHeight: "defaultLosHeight",
-  tokenHeightMultiplier: "losHeightMulti",
-  wallHeightLabels: "enableWallText",
-};
-
-/** wall-height's defaults, which ours share. */
+/** Defaults of the world settings for token heights and wall labels. */
 export const SETTING_DEFAULTS = {
   autoTokenHeight: true,
   defaultTokenHeight: 6,
   tokenHeightMultiplier: 0.89,
   wallHeightLabels: true,
+  eyeHeightPercent: 95,
+  defaultVaultPercent: 35,
 };
 
 /** Whether heights work: the engine needs libWrapper, which the manifest requires. */
@@ -36,7 +25,7 @@ export const heightsReady = () => !!game.modules.get("lib-wrapper")?.active;
 export const provider = () => MODULE_ID;
 
 /** The per-scene switch in Scene Config. On unless a scene turns it off. */
-export const sceneHeightsOn = (scene = globalThis.canvas?.scene) => scene?.flags?.[WALL_HEIGHT_ID]?.advancedVision ?? true;
+export const sceneHeightsOn = (scene = globalThis.canvas?.scene) => flagOf(scene, "heights") ?? true;
 
 /* -------------------------------------------- */
 /*  Walls                                       */
@@ -64,9 +53,9 @@ export const ownerOf = (edge) => edge?.object?.document ?? edge?.object;
  * @returns {{bottom: number, top: number}}
  */
 export function wallBounds(wall) {
-  const flags = (wall?.document ?? wall)?.flags?.[WALL_HEIGHT_ID];
+  const flags = (wall?.document ?? wall)?.flags?.[MODULE_ID];
   if (!flags) return { ...UNBOUNDED };
-  return { bottom: bound(flags.bottom, -Infinity), top: bound(flags.top, Infinity) };
+  return { bottom: bound(flags.wallBottom, -Infinity), top: bound(flags.wallTop, Infinity) };
 }
 
 /** An edge's bottom and top. Only walls (and solid tiles' wall stand-ins) carry heights; other edges block at any height. */
@@ -90,11 +79,12 @@ function ownSettings() {
       auto: !!get("autoTokenHeight"),
       fallback: Number(get("defaultTokenHeight")) || 0,
       multiplier: Number(get("tokenHeightMultiplier")) || 0,
+      vaultPercent: Number(get("defaultVaultPercent")) || 0,
     };
   } catch (_) {
     // Before init registers them.
     return { auto: SETTING_DEFAULTS.autoTokenHeight, fallback: SETTING_DEFAULTS.defaultTokenHeight,
-      multiplier: SETTING_DEFAULTS.tokenHeightMultiplier };
+      multiplier: SETTING_DEFAULTS.tokenHeightMultiplier, vaultPercent: SETTING_DEFAULTS.defaultVaultPercent };
   }
   return cachedSettings;
 }
@@ -116,7 +106,7 @@ const docOf = (tokenOrDoc) => tokenOrDoc?.document ?? tokenOrDoc;
 export function eyeHeight(tokenOrDoc, size = {}) {
   const doc = docOf(tokenOrDoc);
   if (!doc) return 0;
-  const own = Number(doc.flags?.[WALL_HEIGHT_ID]?.tokenHeight) || 0;
+  const own = Number(flagOf(doc, "tokenHeight")) || 0;
   if (own) return own;
   const s = ownSettings();
   if (!s.auto) return s.fallback;
@@ -141,20 +131,37 @@ export function eyeOf(tokenOrDoc) {
 }
 
 /**
- * The highest wall top a token steps over: its feet plus its Vault Height, else plus its eye height.
+ * A Vault Height as a percentage of a Token Height. Rounded to a tenth, so a 6 ft creature's (35% of 5.7)
+ * reaches a 2 ft crate; below 1, to a hundredth.
+ */
+export function vaultFrom(eye, percent = ownSettings().vaultPercent) {
+  const vault = (eye * percent) / 100;
+  const places = (vault >= 1) ? 10 : 100;
+  return Math.round(vault * places) / places;
+}
+
+/** How high a token steps, above its feet: its own Vault Height, else the default share of its eye height. */
+export function vaultHeightOf(tokenOrDoc) {
+  const doc = docOf(tokenOrDoc);
+  const own = Number(flagOf(doc, "vaultHeight")) || 0;
+  if (own > 0) return own;
+  const eye = eyeHeight(doc);
+  return (ownSettings().vaultPercent === 100) ? eye : vaultFrom(eye);
+}
+
+/**
+ * The highest wall top a token steps over: its feet plus its Vault Height ({@link vaultHeightOf}).
  * @param {Token|TokenDocument} tokenOrDoc
  * @param {number} [feet]  Elevation to measure from; the token's own by default.
  */
 export function vaultTopOf(tokenOrDoc, feet) {
   const doc = docOf(tokenOrDoc);
   if (!doc) return undefined;
-  const base = feet ?? doc.elevation ?? 0;
-  const vault = Number(flagOf(doc, "vaultHeight")) || 0;
-  return base + ((vault > 0) ? vault : eyeHeight(doc));
+  return (feet ?? doc.elevation ?? 0) + vaultHeightOf(doc);
 }
 
 // Vault Height is the tallest top a token can step over, so a top at exactly that height counts as
-// stepped over; Token Height, its fallback, steps only over lower ones, as wall-height has it.
+// stepped over. A default of 100% is the eye height, which steps only over lower ones.
 const STEP_EPSILON = 1e-4;
 
 /**
@@ -162,8 +169,9 @@ const STEP_EPSILON = 1e-4;
  * way) decides an exact match. Walls and stepping onto tiles both use it, so they never disagree.
  */
 export function stepTopOf(tokenOrDoc, feet) {
-  const vault = Number(flagOf(docOf(tokenOrDoc), "vaultHeight")) || 0;
-  return vaultTopOf(tokenOrDoc, feet) + ((vault > 0) ? STEP_EPSILON : -STEP_EPSILON);
+  const own = Number(flagOf(docOf(tokenOrDoc), "vaultHeight")) || 0;
+  const exact = (own > 0) || (ownSettings().vaultPercent < 100);
+  return vaultTopOf(tokenOrDoc, feet) + (exact ? STEP_EPSILON : -STEP_EPSILON);
 }
 
 /**
@@ -179,8 +187,18 @@ export function tokenHeights(token) {
   return { bottom, top: Math.max(top, bottom + 0.01), eye: top };
 }
 
+/**
+ * Whether a creature is on the ground: prone, dead, or unconscious (asleep included). A petrified one
+ * carries PF1's unconscious status too, but a statue stays as it stood.
+ */
+export function lyingDown(actor) {
+  const has = (id) => !!id && !!actor?.statuses?.has(id);
+  if (has("prone") || has("dead") || has(CONFIG.specialStatusEffects?.DEFEATED)) return true;
+  return has("unconscious") && !has("petrified");
+}
+
 /** `api.heights` readers for other modules. `active(scene)` is the per-scene switch. */
 export const heightReaders = {
   provider, ready: heightsReady, sceneOn: sceneHeightsOn, active: sceneHeightsOn,
-  ownerOf, wallBounds, edgeBounds, eyeHeight, eyeOf, vaultTopOf,
+  ownerOf, wallBounds, edgeBounds, eyeHeight, eyeOf, vaultTopOf, lyingDown,
 };

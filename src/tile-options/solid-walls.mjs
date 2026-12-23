@@ -20,7 +20,7 @@ import { tileShape, simplifyLoop, surfaces } from "../sight-over-walls/surfaces.
 import { floorAt, registerStepTiles, CHANGED_HOOK as FLOOR_CHANGED_HOOK } from "../floor-height/floor-height.mjs";
 
 import { MODULE_ID, flagOf } from "../const.mjs";
-import { WALL_HEIGHT_ID, wallBounds } from "../heights/heights.mjs";
+import { wallBounds } from "../heights/heights.mjs";
 export const FLAG_SOLID = "solid";
 
 // Every edge this feature owns is keyed under this, so it never touches a drawn wall.
@@ -81,7 +81,7 @@ function edgesFor(tile, level) {
   const object = {
     id: `${EDGE_PREFIX}.${tile.id}`,
     tile,
-    flags: { [WALL_HEIGHT_ID]: { top, bottom } },
+    flags: { [MODULE_ID]: { wallTop: top, wallBottom: bottom } },
   };
   object.document = object;
 

@@ -24,13 +24,61 @@
   border-color: #1d6b2e;
 }
 
-/* The attack dialog's group. */
-.application .pf1cs-dialog-group .form-fields > span {
-  flex: 0 0 7rem;
+/* The attack dialog's group: both choices on one line, each select at least as wide as its longest
+ * option. Wraps to two lines only when the dialog is too narrow. */
+.application.action-dialog .pf1cs-dialog-group {
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem 0.5rem;
+}
+
+.application.action-dialog .pf1cs-dialog-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+.application.action-dialog .pf1cs-dialog-fields > label {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.application.action-dialog .pf1cs-dialog-fields select {
+  flex: 1 0 auto;
+  width: auto;
+}
+
+.application.action-dialog .pf1cs-dialog-group .hint {
+  margin: 0;
 }
 
 /* Laid over the token icon under the pointer, for its tooltip to sit beside. */
 .pf1cs-icon-anchor {
   position: fixed;
   pointer-events: none;
+}
+
+/* Groups in Configure Settings. */
+#settings-config .pf1cs-settings-group > summary {
+  padding: 0.375rem 0.25rem;
+  border-bottom: 1px solid var(--color-fieldset-border);
+  font-size: var(--font-size-16);
+  font-weight: bold;
+  cursor: pointer;
+}
+
+#settings-config .pf1cs-settings-group > .form-group {
+  margin: 0.75rem 0;
+}
+
+/* A setting under the one it depends on. */
+#settings-config .form-group.pf1cs-setting-sub {
+  margin-left: calc(var(--pf1cs-depth) * 1.25rem);
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--color-fieldset-border);
+}
+
+#settings-config .form-group.pf1cs-setting-off {
+  opacity: 0.5;
 }

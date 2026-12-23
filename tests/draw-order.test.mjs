@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 globalThis.Hooks = { on: () => {}, once: () => {}, callAll: () => {} };
 globalThis.game = { modules: { get: () => null }, settings: { register: () => {}, get: () => undefined } };
 
-const { drawElevation } = await import(new URL("../src/tile-options/draw-order.mjs", import.meta.url));
+globalThis.requestAnimationFrame = () => 0;
+
+const { drawElevation, liftedElevation, registerDrawLift } = await import(new URL("../src/tile-options/draw-order.mjs", import.meta.url));
 
 const S = 100;
 const square = (x, y, w = 1, h = 1) => ({ x: x * S, y: y * S, width: w * S, height: h * S });
@@ -66,6 +68,19 @@ test("100% reaches the token's full height, not past it", () => {
 
 test("a token without height draws at its feet", () => {
   assert.equal(drawElevation(token({ height: 0 }), [tile(1)], 0.75), 0);
+});
+
+test("another module's lift raises a token, never lowers it, and a broken one is skipped", () => {
+  assert.equal(liftedElevation({ id: "t" }, -20), -20);
+  registerDrawLift("a", (t) => (t.id === "t" ? 0 : null));
+  assert.equal(liftedElevation({ id: "t" }, -20), 0);
+  assert.equal(liftedElevation({ id: "t" }, 5), 5);
+  assert.equal(liftedElevation({ id: "u" }, -20), -20);
+  const { error } = console;
+  console.error = () => {};
+  registerDrawLift("b", () => { throw new Error("no"); });
+  assert.equal(liftedElevation({ id: "t" }, -20), 0);
+  console.error = error;
 });
 
 console.log(`${n} passed`);

@@ -29,13 +29,12 @@
         "id": "lib-wrapper",
         "type": "module",
         "reason": "Patches visibility, sight sweeps, occlusion, and token movement."
-      }
-    ],
-    "recommends": [
+      },
       {
         "id": "pf1-lighting",
         "type": "module",
-        "reason": "Wall umbras, tile reveals, and roofs seen from above are drawn through its regions."
+        "manifest": "https://github.com/Hamilcarbarcas/pf1-lighting/releases/latest/download/module.json",
+        "reason": "Draws wall umbras, tile reveals, and roofs seen from above, and says what a token perceives."
       }
     ],
     "conflicts": [

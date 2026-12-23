@@ -1,5 +1,5 @@
 // Heights (src/heights/heights.mjs) and the height engine (height-engine.mjs) on core v14's seams, against
-// stubs: the sweep filter, the token eye, door art, and the settings copy.
+// stubs: the sweep filter, the token eye, and door art.
 //
 // Run from the module root:  node tests/heights.test.mjs
 
@@ -62,7 +62,7 @@ async function test(name, fn) {
 
 const tokenDoc = (extra = {}) => ({ elevation: 0, width: 1, height: 1, depth: 1, texture: { scaleX: 1, scaleY: 1 }, flags: {}, parent: canvas.scene, ...extra });
 // On v14 an edge's object is the WallDocument itself.
-const wall = (flags) => ({ flags: { "wall-height": flags } });
+const wall = ({ top, bottom }) => ({ flags: { "pf1-cover-and-sight": { wallTop: top, wallBottom: bottom } } });
 /** A sweep as core initializes it: `origin` with its elevation, `config`, and the scene of its level. */
 const sweepWith = (origin, config) => {
   const sweep = { origin, config, scene: canvas.scene };
@@ -83,7 +83,7 @@ await test("wall bounds: blank, null and non-numbers are unset; 0 is a height", 
 });
 
 await test("eye height: own Token Height first, else automatic from size, else the default", () => {
-  assert.equal(heights.eyeOf(tokenDoc({ elevation: 10, flags: { "wall-height": { tokenHeight: 5.7 } } })), 15.7);
+  assert.equal(heights.eyeOf(tokenDoc({ elevation: 10, flags: { "pf1-cover-and-sight": { tokenHeight: 5.7 } } })), 15.7);
   assert.equal(heights.eyeHeight(tokenDoc({ width: 2, height: 2 })), 0.89 * 5 * 2);
   stored.autoTokenHeight = false;
   stored.defaultTokenHeight = 4;
@@ -94,14 +94,25 @@ await test("eye height: own Token Height first, else automatic from size, else t
   heights.invalidateHeightSettings();
 });
 
-await test("vault top: Vault Height when set, else the eye", () => {
-  const doc = tokenDoc({ flags: { "wall-height": { tokenHeight: 6 }, "pf1-cover-and-sight": { vaultHeight: 2 } } });
+await test("vault top: Vault Height when set, else the default share of the eye height", () => {
+  const doc = tokenDoc({ flags: { "pf1-cover-and-sight": { tokenHeight: 6, vaultHeight: 2 } } });
   assert.equal(heights.vaultTopOf(doc), 2);
-  assert.equal(heights.vaultTopOf(tokenDoc({ flags: { "wall-height": { tokenHeight: 6 } } })), 6);
+  assert.equal(heights.vaultTopOf(tokenDoc({ flags: { "pf1-cover-and-sight": { tokenHeight: 6 } } })), 2.1);
+  // 35% of a 6 ft creature's 5.7 still reaches a 2 ft crate, at exactly that height.
+  const medium = tokenDoc({ flags: { "pf1-cover-and-sight": { tokenHeight: 5.7 } } });
+  assert.equal(heights.vaultTopOf(medium), 2);
+  assert.ok(heights.stepTopOf(medium) > 2);
+  // 100%: the eye height, stepping only over lower tops.
+  stored.defaultVaultPercent = 100;
+  heights.invalidateHeightSettings();
+  assert.equal(heights.vaultTopOf(medium), 5.7);
+  assert.ok(heights.stepTopOf(medium) < 5.7);
+  delete stored.defaultVaultPercent;
+  heights.invalidateHeightSettings();
 });
 
 await test("the token eye: vision and light origins and visibility test points at feet + eye height", () => {
-  const doc = tokenDoc({ elevation: 2, flags: { "wall-height": { tokenHeight: 5 } } });
+  const doc = tokenDoc({ elevation: 2, flags: { "pf1-cover-and-sight": { tokenHeight: 5 } } });
   // Core's default is mid-body: feet + depth × grid distance / 2.
   const core = () => ({ x: 50, y: 50, elevation: 4.5 });
   assert.deepEqual(wrappers[`${token}.getVisionOrigin`].call(doc, core), { x: 50, y: 50, elevation: 7 });
@@ -113,7 +124,7 @@ await test("the token eye: vision and light origins and visibility test points a
 });
 
 await test("sight: a wall below the eye is seen over; one reaching above it blocks; one wholly above does not", () => {
-  const t = new Token(tokenDoc({ flags: { "wall-height": { tokenHeight: 5 } } }));
+  const t = new Token(tokenDoc({ flags: { "pf1-cover-and-sight": { tokenHeight: 5 } } }));
   const blocks = sweepWith({ x: 0, y: 0, elevation: 5 }, { type: "sight", source: { object: t } });
   assert.equal(blocks(wall({ top: 3 })), false);
   assert.equal(blocks(wall({ top: 8 })), true);
@@ -124,7 +135,7 @@ await test("sight: a wall below the eye is seen over; one reaching above it bloc
 });
 
 await test("movement: feet to vault top; a low wall under the vault height is stepped over", () => {
-  const doc = tokenDoc({ flags: { "wall-height": { tokenHeight: 5.7 }, "pf1-cover-and-sight": { vaultHeight: 2 } } });
+  const doc = tokenDoc({ flags: { "pf1-cover-and-sight": { tokenHeight: 5.7, vaultHeight: 2 } } });
   // Core's movement origin is mid-body: 2.5 above feet at 0 for depth 1 on a 5 ft grid.
   const blocks = sweepWith({ x: 0, y: 0, elevation: 2.5 }, { type: "move", source: { object: new Token(doc) } });
   assert.equal(blocks(wall({ top: 1.5 })), false);
@@ -135,7 +146,7 @@ await test("movement: feet to vault top; a low wall under the vault height is st
 });
 
 await test("movement up a path: each step is judged from that step's feet", () => {
-  const doc = tokenDoc({ flags: { "wall-height": { tokenHeight: 5.7 }, "pf1-cover-and-sight": { vaultHeight: 2 } } });
+  const doc = tokenDoc({ flags: { "pf1-cover-and-sight": { tokenHeight: 5.7, vaultHeight: 2 } } });
   // Mid-body at 12.5: feet at 10, vault top at 12.
   const blocks = sweepWith({ x: 0, y: 0, elevation: 12.5 }, { type: "move", source: { object: new Token(doc) } });
   assert.equal(blocks(wall({ top: 11.5 })), false);
@@ -144,7 +155,7 @@ await test("movement up a path: each step is judged from that step's feet", () =
 });
 
 await test("lights span their elevation to their range top", () => {
-  const light = new AmbientLight({ elevation: 0, flags: { levels: { rangeTop: 10 } } });
+  const light = new AmbientLight({ elevation: 0, flags: { "pf1-cover-and-sight": { rangeTop: 10 } } });
   const blocks = sweepWith({ x: 0, y: 0, elevation: 0 }, { type: "light", source: { object: light } });
   assert.equal(blocks(wall({ top: 5 })), false);
   assert.equal(blocks(wall({ top: 12 })), true);
@@ -152,10 +163,10 @@ await test("lights span their elevation to their range top", () => {
 
 await test("no source object, or the scene switch off: every wall blocks, as in core", () => {
   assert.equal(sweepWith({ x: 0, y: 0, elevation: 0 }, { type: "sight" })(wall({ top: 1 })), true);
-  canvas.scene.flags["wall-height"] = { advancedVision: false };
-  const t = new Token(tokenDoc({ flags: { "wall-height": { tokenHeight: 5 } } }));
+  canvas.scene.flags["pf1-cover-and-sight"] = { heights: false };
+  const t = new Token(tokenDoc({ flags: { "pf1-cover-and-sight": { tokenHeight: 5 } } }));
   assert.equal(sweepWith({ x: 0, y: 0, elevation: 5 }, { type: "sight", source: { object: t } })(wall({ top: 3 })), true);
-  delete canvas.scene.flags["wall-height"];
+  delete canvas.scene.flags["pf1-cover-and-sight"];
 });
 
 await test("explicit b and t on the origin win", () => {
@@ -166,7 +177,7 @@ await test("explicit b and t on the origin win", () => {
 
 await test("door art: a door with a bottom closes at that height, through DoorMesh's configure event", () => {
   hooks.canvasInit.forEach((fn) => fn());
-  const raised = new DoorMesh({ document: { parent: canvas.scene, flags: { "wall-height": { bottom: 10 } } } });
+  const raised = new DoorMesh({ document: { parent: canvas.scene, flags: { "pf1-cover-and-sight": { wallBottom: 10 } } } });
   const plain = new DoorMesh({ document: { parent: canvas.scene, flags: {} } });
   for (const mesh of [raised, plain]) {
     primaryListeners.childAdded.forEach((fn) => fn(mesh));
@@ -178,20 +189,6 @@ await test("door art: a door with a bottom closes at that height, through DoorMe
   // A second canvas draw does not subscribe again.
   hooks.canvasInit.forEach((fn) => fn());
   assert.equal(primaryListeners.childAdded.length, 1);
-});
-
-await test("settings: wall-height's stored values are copied once into ours, never over ours", async () => {
-  worldStorage["wall-height.autoLOSHeight"] = { value: "false" };
-  worldStorage["wall-height.defaultLosHeight"] = { value: "4" };
-  worldStorage["pf1-cover-and-sight.wallHeightLabels"] = { value: "true" };
-  worldStorage["wall-height.enableWallText"] = { value: "false" };
-  for (const fn of hooks.ready) await fn();
-  // ready handlers fire-and-forget; let the copy finish.
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(stored.autoTokenHeight, false);
-  assert.equal(stored.defaultTokenHeight, 4);
-  assert.equal(stored.wallHeightLabels, undefined);
-  for (const key of Object.keys(stored)) delete stored[key];
 });
 
 console.log(`\n${passed} passed`);

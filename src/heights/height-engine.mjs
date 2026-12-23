@@ -1,6 +1,6 @@
 // Height engine: wall and token heights on top of core v14 (DESIGN.md § 10.5). Core has Scene Levels
 // but no numeric wall height, so this does at run time what the Wall Height module did on v13, from
-// the same flag layout (heights.mjs): worlds carry over with no data change.
+// this module's flags (heights.mjs).
 //
 //   - Filters every sight, light, darkness, sound and movement sweep by wall height: a wall stops a
 //     sweep only if the source's height span lies within the wall's bottom and top.
@@ -16,15 +16,15 @@
 // its own elevation and range top, as Wall Height does with that switch on), and its per-viewer hiding
 // of darkness regions and door icons by eye height.
 
-import { MODULE_ID } from "../const.mjs";
+import { MODULE_ID, flagOf, touchesFlag } from "../const.mjs";
 import {
-  WALL_HEIGHT_ID, SETTING_KEYS, SETTING_DEFAULTS, sceneHeightsOn, ownerOf, wallBounds, eyeHeight, stepTopOf,
-  invalidateHeightSettings,
+  SETTING_DEFAULTS, sceneHeightsOn, ownerOf, wallBounds, eyeHeight, stepTopOf, invalidateHeightSettings,
 } from "./heights.mjs";
 
 const LABEL_NAME = `${MODULE_ID}-wall-height`;
 
 let refreshPerception = () => {};
+let refreshRegions = () => {};
 
 /* -------------------------------------------- */
 /*  Settings                                    */
@@ -57,34 +57,6 @@ function registerSettings() {
     hint: "PF1CS.Settings.WallHeightLabels.Hint",
     scope: "world", config: true, type: Boolean, default: SETTING_DEFAULTS.wallHeightLabels, onChange,
   });
-}
-
-const parse = (raw) => {
-  if (typeof raw !== "string") return raw;
-  try {
-    return JSON.parse(raw);
-  } catch (_) {
-    return raw;
-  }
-};
-
-/**
- * Copy Wall Height's stored world settings into any of this module's never set, once. Wall Height has no
- * v14 version, so its settings are no longer registered, but their stored values remain. Without the
- * copy, every token with no height of its own would change eye level wherever they were changed.
- */
-async function copyWallHeightSettings() {
-  if (!game.user.isGM) return;
-  const storage = game.settings.storage.get("world");
-  for (const [ours, theirs] of Object.entries(SETTING_KEYS)) {
-    if (storage.getSetting(`${MODULE_ID}.${ours}`)) continue;
-    const stored = storage.getSetting(`${WALL_HEIGHT_ID}.${theirs}`);
-    if (!stored) continue;
-    const raw = parse(stored.value);
-    const value = (typeof SETTING_DEFAULTS[ours] === "boolean") ? !!raw : Number(raw);
-    if (Number.isNaN(value)) continue;
-    await game.settings.set(MODULE_ID, ours, value);
-  }
 }
 
 /* -------------------------------------------- */
@@ -123,7 +95,7 @@ function spanFor(poly) {
   }
   if ((object instanceof AmbientLight) || (object instanceof AmbientSound)) {
     const doc = object.document;
-    return { bottom: doc.elevation ?? -Infinity, top: doc.flags?.levels?.rangeTop ?? doc.elevation ?? Infinity };
+    return { bottom: doc.elevation ?? -Infinity, top: flagOf(doc, "rangeTop") ?? doc.elevation ?? Infinity };
   }
   return null;
 }
@@ -142,7 +114,7 @@ function testEdgeInclusion(wrapped, edge, edgeTypes) {
   if (!result || (edge.type !== "wall")) return result;
   const owner = ownerOf(edge);
   // Most walls have no heights: skip them without building bounds.
-  if (!owner?.flags?.[WALL_HEIGHT_ID]) return result;
+  if (!owner?.flags?.[MODULE_ID]) return result;
   const span = spanOf(this);
   if (!span) return result;
   const { bottom, top } = wallBounds(owner);
@@ -177,8 +149,9 @@ function eyeTestPoints(wrapped, data = {}) {
 
 /** A door with a bottom draws at that height, above the floor it stands on. */
 function raiseDoor(mesh) {
-  const bottom = Number(mesh.object?.document?.flags?.[WALL_HEIGHT_ID]?.bottom);
-  if (!Number.isFinite(bottom) || !sceneHeightsOn(mesh.object.document.parent)) return;
+  const doc = mesh.object?.document;
+  const { bottom } = wallBounds(doc);
+  if (!Number.isFinite(bottom) || !sceneHeightsOn(doc.parent)) return;
   mesh._closedPosition.elevation = bottom + 0.001;
   mesh._closedPosition.sort = Infinity;
 }
@@ -244,7 +217,7 @@ const valueOf = (n) => (Number.isFinite(n) ? n : "");
 const unitsOf = (scene) => (scene?.grid?.units ?? game.system?.grid?.units) || "units";
 
 function onRenderWallConfig(app, element) {
-  if (!sceneHeightsOn(app.document.parent) || element.querySelector(`[name="flags.${WALL_HEIGHT_ID}.top"]`)) return;
+  if (!sceneHeightsOn(app.document.parent) || element.querySelector(`[name="flags.${MODULE_ID}.wallTop"]`)) return;
   const anchor = element.querySelector('[name="door"]')?.closest("fieldset");
   if (!anchor) return;
   const { bottom, top } = wallBounds(app.document);
@@ -252,11 +225,11 @@ function onRenderWallConfig(app, element) {
     <legend>${game.i18n.localize("PF1CS.Heights.Legend")}</legend>
     <div class="form-group">
       <label>${game.i18n.localize("PF1CS.Heights.Top")}</label>
-      <input name="flags.${WALL_HEIGHT_ID}.top" type="number" step="any" value="${valueOf(top)}" placeholder="Infinity">
+      <input name="flags.${MODULE_ID}.wallTop" type="number" step="any" value="${valueOf(top)}" placeholder="Infinity">
     </div>
     <div class="form-group">
       <label>${game.i18n.localize("PF1CS.Heights.Bottom")}</label>
-      <input name="flags.${WALL_HEIGHT_ID}.bottom" type="number" step="any" value="${valueOf(bottom)}" placeholder="-Infinity">
+      <input name="flags.${MODULE_ID}.wallBottom" type="number" step="any" value="${valueOf(bottom)}" placeholder="-Infinity">
     </div>
   </fieldset>`);
   app.setPosition({ height: "auto" });
@@ -264,14 +237,14 @@ function onRenderWallConfig(app, element) {
 
 /** Range top for lights and sounds, after their Elevation field. */
 function onRenderRangeTop(app, element) {
-  if (!sceneHeightsOn(app.document.parent) || element.querySelector('[name="flags.levels.rangeTop"]')) return;
+  if (!sceneHeightsOn(app.document.parent) || element.querySelector(`[name="flags.${MODULE_ID}.rangeTop"]`)) return;
   const anchor = element.querySelector('[name="elevation"]')?.closest(".form-group");
   if (!anchor) return;
-  const top = Number(app.document.flags?.levels?.rangeTop);
+  const top = flagOf(app.document, "rangeTop");
   anchor.insertAdjacentHTML("afterend", `<div class="form-group slim">
     <label>${game.i18n.localize("PF1CS.Heights.RangeTop.Label")} <span class="units">(${unitsOf(app.document.parent)})</span></label>
     <div class="form-fields">
-      <input name="flags.levels.rangeTop" type="number" step="any" value="${valueOf(top)}" placeholder="Infinity">
+      <input name="flags.${MODULE_ID}.rangeTop" type="number" step="any" value="${valueOf(top)}" placeholder="Infinity">
     </div>
     <p class="hint">${game.i18n.localize("PF1CS.Heights.RangeTop.Hint")}</p>
   </div>`);
@@ -279,7 +252,7 @@ function onRenderRangeTop(app, element) {
 }
 
 function onRenderSceneConfig(app, element) {
-  if (element.querySelector(`[name="flags.${WALL_HEIGHT_ID}.advancedVision"]`)) return;
+  if (element.querySelector(`[name="flags.${MODULE_ID}.heights"]`)) return;
   const anchor = element.querySelector('[name="environment.globalLight.enabled"]')?.closest("fieldset");
   if (!anchor) return;
   const checked = sceneHeightsOn(app.document) ? "checked" : "";
@@ -287,7 +260,7 @@ function onRenderSceneConfig(app, element) {
     <legend>${game.i18n.localize("PF1CS.Heights.Legend")}</legend>
     <div class="form-group">
       <label>${game.i18n.localize("PF1CS.Heights.Scene.Label")}</label>
-      <input name="flags.${WALL_HEIGHT_ID}.advancedVision" type="checkbox" ${checked}>
+      <input name="flags.${MODULE_ID}.heights" type="checkbox" ${checked}>
       <p class="hint">${game.i18n.localize("PF1CS.Heights.Scene.Hint")}</p>
     </div>
   </fieldset>`);
@@ -297,18 +270,15 @@ function onRenderSceneConfig(app, element) {
 /*  Refreshes                                   */
 /* -------------------------------------------- */
 
-/** Whether an update touched a flag scope (set, or deleted with `-=`). */
-const touchesScope = (changes, scope) => Object.keys(changes?.flags ?? {}).some((k) => (k === scope) || (k === `-=${scope}`));
-
 /** Restricted regions are cut by walls; a wall's height decides which it cuts on each level. */
 function updateRegionConstraints(scene) {
   for (const level of scene.levels ?? []) level.updateRegionShapeConstraints();
 }
 
 function onUpdateWall(doc, changes) {
-  if (!touchesScope(changes, WALL_HEIGHT_ID) || !doc.parent?.isView) return;
+  if (!touchesFlag(changes, "wallTop", "wallBottom") || !doc.parent?.isView) return;
   refreshPerception();
-  updateRegionConstraints(doc.parent);
+  refreshRegions(doc.parent);
   const wall = doc.object;
   if (!wall) return;
   drawLabel(wall);
@@ -318,16 +288,16 @@ function onUpdateWall(doc, changes) {
 
 function onUpdateToken(doc, changes) {
   // Elevation, depth and size already re-initialize the token's sources in core.
-  if (!touchesScope(changes, WALL_HEIGHT_ID) && !("texture" in changes)) return;
+  if (!touchesFlag(changes, "tokenHeight") && !("texture" in changes)) return;
   doc.object?.initializeSources();
 }
 
 function onUpdateSource(doc, changes) {
-  if (touchesScope(changes, "levels") && doc.parent?.isView) refreshPerception();
+  if (touchesFlag(changes, "rangeTop") && doc.parent?.isView) refreshPerception();
 }
 
 function onUpdateScene(doc, changes) {
-  if (!touchesScope(changes, WALL_HEIGHT_ID) || !doc.isView) return;
+  if (!touchesFlag(changes, "heights") || !doc.isView) return;
   refreshPerception();
   updateRegionConstraints(doc);
   redrawLabels();
@@ -344,6 +314,8 @@ Hooks.once("init", () => {
     return;
   }
 
+  // Debounced: a bulk edit updates many walls at once.
+  refreshRegions = foundry.utils.debounce(updateRegionConstraints, 16);
   refreshPerception = foundry.utils.debounce(() => {
     if (!canvas?.ready) return;
     canvas.perception.update({
@@ -371,8 +343,4 @@ Hooks.once("init", () => {
   Hooks.on("renderAmbientLightConfig", onRenderRangeTop);
   Hooks.on("renderAmbientSoundConfig", onRenderRangeTop);
   Hooks.on("renderSceneConfig", onRenderSceneConfig);
-});
-
-Hooks.once("ready", () => {
-  copyWallHeightSettings().catch((err) => console.error(`${MODULE_ID} | heights: could not copy wall-height's settings.`, err));
 });

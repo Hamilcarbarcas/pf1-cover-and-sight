@@ -1,15 +1,16 @@
-// Token Height Automation: sets Token Height (vision, `flags.wall-height.tokenHeight`) and Vault Height
+// Token Height Automation: sets Token Height (vision, `flags.pf1-cover-and-sight.tokenHeight`) and Vault Height
 // (movement) on actor prototype tokens and their linked scene tokens, from a height H:
 //   1. actor.system.details.height, parsed from x'y", scaled ×2 per size step above size.base
 //      (÷2 per step below);
 //   2. else mediumHeight × 2^(sizeIdx − 4), halved for long creatures.
-// Prone divides H by 3 first. Token Height = H × 0.95, Vault Height = H ÷ 3.
+// Lying down (prone, dead, unconscious) divides H by 3 first. Token Height is a percentage of H, and Vault
+// Height a percentage of Token Height, both settings.
 //
-// The inputs of the last calculation (height string, size.value, stature, prone) are stored on the
+// The inputs of the last calculation (height string, size.value, stature, lying down) are stored on the
 // actor, and every trigger skips when they are unchanged, so it can fire from several hooks at once.
 
 import { MODULE_ID } from "../const.mjs";
-import { WALL_HEIGHT_ID } from "./heights.mjs";
+import { SETTING_DEFAULTS, lyingDown, vaultFrom, invalidateHeightSettings } from "./heights.mjs";
 
 // Indices 0–8 matching PF1 size.value; SIZE_ORDER[size.value] gives the string key.
 const SIZE_ORDER = ["fine", "dim", "tiny", "sm", "med", "lg", "huge", "grg", "col"];
@@ -60,6 +61,20 @@ export function computeActorHeight(actor) {
   return height > 0 ? height : null;
 }
 
+const percentages = () => ({
+  eye: Number(game.settings.get(MODULE_ID, "eyeHeightPercent")) || SETTING_DEFAULTS.eyeHeightPercent,
+  vault: Number(game.settings.get(MODULE_ID, "defaultVaultPercent")) || 0,
+});
+
+/** The Token Height a creature of this height is given. */
+const eyeFrom = (height, percent) => Math.round(height * percent) / 100;
+
+/** The actor's height as its tokens stand now: a third while lying down. Null when it can't be worked out. */
+function standingHeight(actor) {
+  const height = actor ? computeActorHeight(actor) : null;
+  return (height && lyingDown(actor)) ? height / 3 : height;
+}
+
 // ── Idempotency helpers ──────────────────────────────────────────────────────
 
 function getCurrentInputs(actor) {
@@ -67,7 +82,7 @@ function getCurrentInputs(actor) {
     height:  actor.system?.details?.height  ?? null,
     size:    actor.system?.traits?.size?.value ?? null,
     stature: actor.system?.traits?.stature  ?? "tall",
-    prone:   actor.system?.conditions?.prone ?? false,
+    prone:   lyingDown(actor),
   };
 }
 
@@ -89,7 +104,20 @@ function tokenGone(actor) {
   return !token?.parent?.tokens.get(token.id);
 }
 
-export async function applyHeightsToActor(actor, options = {}) {
+// One at a time per actor: going from unconscious to dead deletes one effect and creates the other, and
+// a second run reading the inputs stored by a first still being written would skip as unchanged.
+const running = new Map();
+
+export function applyHeightsToActor(actor, options = {}) {
+  const key = actor.uuid;
+  const next = (running.get(key) ?? Promise.resolve()).catch(() => {}).then(() => applyInTurn(actor, options));
+  running.set(key, next);
+  const done = () => { if (running.get(key) === next) running.delete(key); };
+  next.then(done, done);
+  return next;
+}
+
+async function applyInTurn(actor, options) {
   if (tokenGone(actor)) return;
   try {
     await applyHeights(actor, options);
@@ -118,10 +146,11 @@ async function applyHeights(actor, { force = false } = {}) {
   if (!height) return;
 
   const effectiveHeight = current.prone ? height / 3 : height;
-  const visionHeight = Math.round(effectiveHeight * 0.95 * 100) / 100;
-  const vaultHeight  = Math.round(effectiveHeight / 3 * 100) / 100;
+  const percent = percentages();
+  const visionHeight = eyeFrom(effectiveHeight, percent.eye);
+  const vaultHeight  = vaultFrom(visionHeight, percent.vault);
   const heightFlags = {
-    [`flags.${WALL_HEIGHT_ID}.tokenHeight`]: visionHeight,
+    [`flags.${MODULE_ID}.tokenHeight`]: visionHeight,
     [`flags.${MODULE_ID}.vaultHeight`]:      vaultHeight,
   };
 
@@ -152,6 +181,76 @@ export async function applyHeightsToAllActors() {
   ui.notifications.info(`Applied token heights to ${count} actors.`);
 }
 
+// ── Percentages changed ──────────────────────────────────────────────────────
+
+const EYE_SLACK = 0.011;
+// Wide enough for Vault Heights written as a third of the creature's height, before the settings.
+const VAULT_SLACK = 0.06;
+const near = (a, b, slack) => Math.abs(a - b) <= slack;
+
+/**
+ * The flags that take a token from the old percentages to the new, or null. Only a height the old ones
+ * would have produced is replaced; one set by hand stays.
+ * @param {TokenDocument|PrototypeToken} doc
+ * @param {number[]} heights  The heights its Token Height may have come from.
+ */
+export function rescaled(doc, heights, before, after) {
+  const flags = doc.flags?.[MODULE_ID] ?? {};
+  const eye = Number(flags.tokenHeight) || 0;
+  if (!eye) return null;
+  const from = heights.find((h) => h && near(eye, eyeFrom(h, before.eye), EYE_SLACK));
+  const newEye = from ? eyeFrom(from, after.eye) : eye;
+  const vault = Number(flags.vaultHeight) || 0;
+  const newVault = (vault && near(vault, vaultFrom(eye, before.vault), VAULT_SLACK)) ? vaultFrom(newEye, after.vault) : vault;
+  const update = {};
+  if (newEye !== eye) update[`flags.${MODULE_ID}.tokenHeight`] = newEye;
+  if (newVault !== vault) update[`flags.${MODULE_ID}.vaultHeight`] = newVault;
+  return Object.keys(update).length ? update : null;
+}
+
+async function rescaleAll(before, after) {
+  const actors = [];
+  for (const actor of game.actors) {
+    const update = rescaled(actor.prototypeToken, [standingHeight(actor)], before, after);
+    if (!update) continue;
+    actors.push({ _id: actor.id, ...Object.fromEntries(Object.entries(update).map(([k, v]) => [`prototypeToken.${k}`, v])) });
+  }
+  // Read before any write: a token's height can come from its own actor or from the base actor.
+  const scenes = [];
+  for (const scene of game.scenes) {
+    const tokens = [];
+    for (const token of scene.tokens) {
+      const heights = [standingHeight(token.actor), standingHeight(game.actors.get(token.actorId))];
+      const update = rescaled(token, heights, before, after);
+      if (update) tokens.push({ _id: token.id, ...update });
+    }
+    if (tokens.length) scenes.push([scene, tokens]);
+  }
+  if (actors.length) await Actor.updateDocuments(actors);
+  for (const [scene, tokens] of scenes) await scene.updateEmbeddedDocuments("Token", tokens);
+}
+
+/** The percentages the stored heights were worked out from. */
+let applied = null;
+let rescaling = Promise.resolve();
+
+// One change at a time, each from where the last one left the tokens.
+function onPercentChange() {
+  invalidateHeightSettings();
+  rescaling = rescaling.then(async () => {
+    const before = applied;
+    const after = percentages();
+    applied = after;
+    if (!before || ((before.eye === after.eye) && (before.vault === after.vault))) return;
+    if (!game.users.activeGM?.isSelf || !isEnabled()) return;
+    await rescaleAll(before, after);
+  }).catch((err) => console.error(`${MODULE_ID} | token heights: could not apply the new percentages`, err));
+}
+
+Hooks.once("ready", () => {
+  applied = percentages();
+});
+
 // ── Settings ─────────────────────────────────────────────────────────────────
 
 Hooks.once("init", () => {
@@ -172,6 +271,28 @@ Hooks.once("init", () => {
     type: Number,
     default: 6,
   });
+
+  game.settings.register(MODULE_ID, "eyeHeightPercent", {
+    name: "PF1CS.Settings.EyeHeightPercent.Name",
+    hint: "PF1CS.Settings.EyeHeightPercent.Hint",
+    scope: "world",
+    config: true,
+    type: Number,
+    range: { min: 50, max: 100, step: 1 },
+    default: SETTING_DEFAULTS.eyeHeightPercent,
+    onChange: onPercentChange,
+  });
+
+  game.settings.register(MODULE_ID, "defaultVaultPercent", {
+    name: "PF1CS.Settings.DefaultVaultPercent.Name",
+    hint: "PF1CS.Settings.DefaultVaultPercent.Hint",
+    scope: "world",
+    config: true,
+    type: Number,
+    range: { min: 0, max: 100, step: 5 },
+    default: SETTING_DEFAULTS.defaultVaultPercent,
+    onChange: onPercentChange,
+  });
 });
 
 // ── Reactive hooks ────────────────────────────────────────────────────────────
@@ -191,23 +312,31 @@ Hooks.on("updateActor", (actor, changes) => {
   void applyHeightsToActor(actor);
 });
 
-// Prone condition: stored as an ActiveEffect with statuses.has("prone").
-// PF1 blocks system.conditions from ever appearing in updateActor changes,
-// so the underlying AE being created or deleted is watched instead.
-function onProneEffectChange(effect) {
+// Lying down (heights.mjs `lyingDown`) comes from Active Effects, on the actor or on one of its items (a
+// buff that gives the condition), so their creation, change and deletion are watched. Petrified counts:
+// it decides whether an unconscious creature still stands.
+const LYING_STATUSES = ["prone", "dead", "unconscious", "petrified"];
+const givesLying = (effect) => LYING_STATUSES.some((id) => effect.statuses?.has(id))
+  || !!effect.statuses?.has(CONFIG.specialStatusEffects?.DEFEATED);
+
+function onLyingEffect(effect, changes) {
   if (!isEnabled()) return;
-  if (!effect.statuses?.has("prone")) return;
-  const actor = effect.parent;
+  // An update can take the status away, so one that touches statuses counts whatever is left.
+  if (!givesLying(effect) && !changes?.statuses) return;
+  const actor = effect.parent instanceof Actor ? effect.parent : effect.parent?.actor;
   if (!(actor instanceof Actor)) return;
   void applyHeightsToActor(actor);
 }
-Hooks.on("createActiveEffect", onProneEffectChange);
-Hooks.on("deleteActiveEffect", onProneEffectChange);
+Hooks.on("createActiveEffect", (effect) => onLyingEffect(effect));
+Hooks.on("updateActiveEffect", (effect, changes) => onLyingEffect(effect, changes));
+Hooks.on("deleteActiveEffect", (effect) => onLyingEffect(effect));
 
 // Item-driven size changes (buffs, feats, gear with a size Change): PF1 derives size.value in
 // prepareData() without persisting it, so updateActor never fires with size data for them.
 // Item hooks fire after the actor re-prepares, so size.value is current when read here.
 // The inputsChanged check makes this idempotent – no harm if it fires spuriously.
+const affectsHeight = (item) => item.adjustsSize || item.effects?.some((e) => givesLying(e));
+
 function onSizeItem(item) {
   if (!isEnabled()) return;
   const actor = item.actor;
@@ -216,15 +345,15 @@ function onSizeItem(item) {
 }
 
 Hooks.on("createItem", (item) => {
-  if (item.adjustsSize) onSizeItem(item);
+  if (affectsHeight(item)) onSizeItem(item);
 });
 Hooks.on("deleteItem", (item) => {
-  if (item.adjustsSize) onSizeItem(item);
+  if (affectsHeight(item)) onSizeItem(item);
 });
 Hooks.on("updateItem", (item, changes) => {
   // A Changes edit can add or remove a size Change, so it counts whatever the item holds now.
   const toggled = ["system.active", "system.disabled", "system.equipped", "system.carried"]
     .some((path) => foundry.utils.hasProperty(changes, path));
-  if (foundry.utils.hasProperty(changes, "system.changes") || (toggled && item.adjustsSize)) onSizeItem(item);
+  if (foundry.utils.hasProperty(changes, "system.changes") || (toggled && affectsHeight(item))) onSizeItem(item);
 });
 

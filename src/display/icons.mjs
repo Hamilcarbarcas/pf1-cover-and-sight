@@ -13,6 +13,7 @@ const iconFont = () => getComputedStyle(document.documentElement).getPropertyVal
   .replace(/["']/g, "").trim() || "Font Awesome 7 Pro";
 const GLYPHS = Object.freeze({
   cover: { partial: 0xf3ed, cover: 0xf132, improved: 0xe24a, total: 0xe24b },
+  softCover: { partial: 0xf007, cover: 0xf505 },
   concealment: { normal: 0xf2a8, total: 0xf070 },
 });
 const COLORS = Object.freeze({ cover: 0x2f6fd1, concealment: 0x14a39a });
@@ -24,7 +25,7 @@ const FRAME_BUDGET_MS = 4;
 /** Tokens asked of pf1-lighting at once: few enough to fit a frame, enough to share a vision source. */
 const PRIME_CHUNK = 8;
 
-/** tokenId → [{ kind, grade }], for the current viewer. */
+/** tokenId → [{ kind, grade, soft? }], for the current viewer. */
 let current = new Map();
 const glyphs = new Map();
 /**
@@ -90,14 +91,23 @@ const coverOf = (from, token) => assess(from, token, { mode: "auto", concealment
 /** Concealment of one token against the viewer: "normal", "total", or null. */
 const concealmentOf = (from, token) => concealmentAgainst(from.actor, [token], { attackerToken: from })?.variant ?? null;
 
+/**
+ * Soft cover (§ 10.30): creatures raise the grade past what the walls give. `cover.soft` alone is also
+ * true behind bars that give as much by themselves, and under total cover.
+ */
+const isSoft = (cover) => cover.soft && cover.hard !== cover.grade;
+
 function iconsFrom(cover, concealment) {
   const out = [];
-  if (cover && cover.grade !== "none") out.push({ kind: "cover", grade: cover.grade });
+  if (cover && cover.grade !== "none") out.push({ kind: "cover", grade: cover.grade, ...(isSoft(cover) && { soft: true }) });
   if (concealment) out.push({ kind: "concealment", grade: concealment });
   return out.length ? out : null;
 }
 
-const keyOf = (icons) => (icons ?? []).map((i) => `${i.kind}.${i.grade}`).join(",");
+/** What an icon looks like and says: its key in GLYPHS and under PF1CS.Icons. */
+const lookOf = ({ kind, grade, soft }) => `${soft ? "softCover" : kind}.${grade}`;
+
+const keyOf = (icons) => (icons ?? []).map(lookOf).join(",");
 
 let run = 0;
 const nextFrame = () => new Promise((resolve) => (globalThis.requestAnimationFrame ?? setTimeout)(resolve));
@@ -197,11 +207,11 @@ function refreshOnceStill(doc) {
 /* -------------------------------------------- */
 
 /** A shared texture per glyph, white, drawn once. */
-function textureFor(kind, grade) {
-  const key = `${kind}.${grade}`;
+function textureFor(icon) {
+  const key = lookOf(icon);
   let text = glyphs.get(key);
   if (!text || text.destroyed) {
-    text = new PIXI.Text(String.fromCodePoint(GLYPHS[kind][grade]), {
+    text = new PIXI.Text(String.fromCodePoint(foundry.utils.getProperty(GLYPHS, key)), {
       fontFamily: iconFont(), fontWeight: "900", fontSize: 64, fill: 0xffffff,
     });
     text.updateText(false);
@@ -256,7 +266,7 @@ function drawLayer(token) {
     const color = COLORS[icon.kind];
     bg.beginFill(total ? 0x000000 : color, total ? 0.85 : 0.9).lineStyle(total ? 2 * s : s, total ? color : 0x000000)
       .drawRoundedRect(x + s, y + s, size - (2 * s), size - (2 * s), 2 * s).endFill();
-    const sprite = layer.addChild(new PIXI.Sprite(textureFor(icon.kind, icon.grade)));
+    const sprite = layer.addChild(new PIXI.Sprite(textureFor(icon)));
     if (total) sprite.tint = color;
     const tex = sprite.texture;
     const k = (size * GLYPH_SCALE) / Math.max(tex.width, tex.height, 1);
@@ -299,7 +309,7 @@ export function iconAt(point) {
       && point.y >= top + y && point.y < top + y + size);
     if (i < 0) continue;
     const { x, y, size } = squares[i];
-    return { key: `${token.id}.${icons[i].kind}.${icons[i].grade}`, icon: icons[i], x: left + x, y: top + y, size };
+    return { key: `${token.id}.${lookOf(icons[i])}`, icon: icons[i], x: left + x, y: top + y, size };
   }
   return null;
 }
@@ -319,7 +329,7 @@ function showTip({ icon, x, y, size }) {
     document.body.append(anchor);
   }
   Object.assign(anchor.style, { left: `${a.x}px`, top: `${a.y}px`, width: `${b.x - a.x}px`, height: `${b.y - a.y}px` });
-  game.tooltip.activate(anchor, { text: game.i18n.localize(`PF1CS.Icons.${icon.kind}.${icon.grade}`) });
+  game.tooltip.activate(anchor, { text: game.i18n.localize(`PF1CS.Icons.${lookOf(icon)}`) });
 }
 
 /**
@@ -412,7 +422,7 @@ Hooks.on("canvasTearDown", () => {
 /** Console surface (`api.icons`). */
 export const iconsApi = {
   viewer,
-  /** The icons this client shows right now: tokenId → [{ kind, grade }]. */
+  /** The icons this client shows right now: tokenId → [{ kind, grade, soft? }]. */
   current: () => Object.fromEntries(current),
   /** Work everything out again. */
   refresh: () => {

@@ -61,7 +61,7 @@ function move(from, to, { elevation = 0, vault = 2, waypoint = {}, waypoints, le
   const doc = {
     id: "t", name: "t", parent: scene, rendered: false, movementAction: "walk",
     _source: { x: from * S, y: 0, elevation, width: 1, height: 1, depth: 1, shape: 4, level },
-    flags: { "pf1-cover-and-sight": { vaultHeight: vault }, "wall-height": { tokenHeight: 5.7 } },
+    flags: { "pf1-cover-and-sight": { vaultHeight: vault, tokenHeight: 5.7 } },
     getCenterPoint: (d) => ({ x: d.x + (S / 2), y: d.y + (S / 2) }),
   };
   doc.elevation = elevation;

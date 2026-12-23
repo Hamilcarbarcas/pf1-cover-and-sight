@@ -80,14 +80,14 @@ function token(i, j) {
   t.center = { x: (i + 0.5) * S, y: (j + 0.5) * S };
   t.document = {
     elevation: 0, width: 1, height: 1, texture: { scaleX: 1, scaleY: 1 }, parent: canvas.scene,
-    flags: { "wall-height": { tokenHeight: 5.5 } },
+    flags: { "pf1-cover-and-sight": { tokenHeight: 5.5 } },
   };
   t.losHeight = 5.5;
   return t;
 }
 /** An upright wall across the view at column `x`. */
 function wall(x, { top, move = 20, sight = 20, loe } = {}) {
-  const flags = { "wall-height": { top, bottom: 0 }, [ID]: loe ? { lineOfEffect: loe } : {} };
+  const flags = { [ID]: { wallTop: top, wallBottom: 0, ...(loe ? { lineOfEffect: loe } : {}) } };
   edges.push({
     type: "wall", a: { x: x * S, y: -900 }, b: { x: x * S, y: 900 }, move, sight, direction: 0, priority: 0,
     object: { flags, document: { flags } }, orientPoint: () => 1, isLimited: () => sight === 10, applyThreshold: () => false,

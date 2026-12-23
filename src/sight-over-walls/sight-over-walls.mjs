@@ -18,8 +18,8 @@ import { askedAbout } from "./over-walls.mjs";
 import { lineOfEffectOf } from "../cover/scene.mjs";
 import { CHANGED_HOOK as FLOOR_CHANGED_HOOK } from "../floor-height/floor-height.mjs";
 import { clearRevealShapes, warmRevealShapes } from "./reveals.mjs";
-import { MODULE_ID } from "../const.mjs";
-import { WALL_HEIGHT_ID, eyeHeight, eyeOf, sceneHeightsOn } from "../heights/heights.mjs";
+import { MODULE_ID, touchesFlag } from "../const.mjs";
+import { eyeHeight, eyeOf, sceneHeightsOn } from "../heights/heights.mjs";
 import { isEnabled, revealsEnabled, registerSettings } from "./settings.mjs";
 import { lighting } from "./lighting.mjs";
 import { traceSightline, sightlineClears, doorFeet } from "./sightline.mjs";
@@ -167,7 +167,7 @@ function isVisible(wrapped) {
 function onUpdateToken(doc, changes) {
   if (!isEnabled()) return;
   const heightChanged = ("elevation" in changes)
-    || foundry.utils.hasProperty(changes, `flags.${WALL_HEIGHT_ID}.tokenHeight`);
+    || touchesFlag(changes, "tokenHeight");
   if (heightChanged) doc.object?.renderFlags.set({ refreshVisibility: true });
 }
 

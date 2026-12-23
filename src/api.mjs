@@ -39,7 +39,7 @@ export const api = {
   isRoof,
   /**
    * Wall and token heights, from this module's height engine (heights.mjs): `wallBounds(wall)`,
-   * `edgeBounds(edge)`, `ownerOf(edge)`, `eyeOf(token)`, `eyeHeight(token)`, `vaultTopOf(token)`,
+   * `edgeBounds(edge)`, `ownerOf(edge)`, `eyeOf(token)`, `eyeHeight(token)`, `vaultTopOf(token)`, `lyingDown(actor)`,
    * `active(scene)` (also `sceneOn`), `ready()`, `provider()`; and the writers below. In place of
    * Wall Height's `token.losHeight` and `WallHeight.getWallBounds`.
    */
@@ -48,7 +48,7 @@ export const api = {
     setVisionHeight, setVaultHeight, setTokenHeights,
     computeActorHeight, applyHeightsToActor, applyHeightsToAllActors,
   },
-  /** Convert v13's Fade When Under tiles to core's Fade + Vision modes. Dry run unless `{ dryRun: false }`. */
+  /** Convert the world's Wall Height data (migrate.mjs); runs by itself on the first load. Dry run unless `{ dryRun: false }`. */
   migrate,
 };
 

@@ -14,7 +14,7 @@
 // ===========================================================================
 
 import { registerSolidWalls, isSolid, FLAG_SOLID, listSolidWalls, solidWallStats } from "./solid-walls.mjs";
-import { registerDrawOrder, explainDrawOrder } from "./draw-order.mjs";
+import { registerDrawOrder, explainDrawOrder, registerDrawLift } from "./draw-order.mjs";
 import { FLAG_REVEAL, REVEAL_MODES, revealModeOf } from "../sight-over-walls/reveals.mjs";
 
 import { MODULE_ID, flagOf as storedFlag } from "../const.mjs";
@@ -271,4 +271,6 @@ export const tileOptionsApi = {
   solidWallStats: () => solidWallStats(),
   /** Tokens drawn above their feet over low Solid tiles: feet, height, draw elevation, lifting tile. */
   drawOrder: () => explainDrawOrder(),
+  /** Draw tokens above their feet: (id, (token) => elevation|null). See draw-order.mjs. */
+  registerDrawLift,
 };

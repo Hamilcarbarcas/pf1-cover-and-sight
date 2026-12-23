@@ -6,7 +6,7 @@
 // the top of any overlapping Solid tile no higher than a share of the token's
 // height above its feet. Only the mesh: the document, movement, sight, and
 // roof occlusion keep the token's own elevation. Only tiles on the token's
-// own Scene Level count.
+// own Scene Level count. Another module can lift a token too (`registerDrawLift`).
 //
 // As built: DESIGN-tile-options.md § 8.
 // ===========================================================================
@@ -108,7 +108,38 @@ function apply(token) {
     // Fail open: core's order.
     console.error(`${MODULE_ID} | draw-order: could not place token ${token.id}.`, err);
   }
-  mesh.elevation = Number.isFinite(elevation) ? elevation : feet;
+  mesh.elevation = liftedElevation(token, Number.isFinite(elevation) ? elevation : feet);
+}
+
+/* -------------------------------------------- */
+/*  Lifts from other modules                    */
+/* -------------------------------------------- */
+
+const lifts = new Map(); // id -> (token) => number|null
+
+/** The highest of `elevation` and what each lift asks for; a lift that fails is left out. */
+export function liftedElevation(token, elevation) {
+  let best = elevation;
+  for (const [id, lift] of lifts) {
+    try {
+      const z = lift(token);
+      if (Number.isFinite(z) && z > best) best = z;
+    } catch (err) {
+      console.error(`${MODULE_ID} | draw-order: "${id}" could not lift token ${token.id}.`, err);
+    }
+  }
+  return best;
+}
+
+/**
+ * Let another module draw tokens above their feet. Drawing only, as for low tiles.
+ * @param {string} id - Unique; registering it again replaces it.
+ * @param {(token: Token) => number|null} lift - The least elevation to draw at, or null. Runs every
+ *   animation frame.
+ */
+export function registerDrawLift(id, lift) {
+  lifts.set(id, lift);
+  scheduleAll();
 }
 
 /* -------------------------------------------- */
