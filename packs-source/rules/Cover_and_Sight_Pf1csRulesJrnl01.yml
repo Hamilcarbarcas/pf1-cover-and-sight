@@ -1,5 +1,15 @@
 _id: Pf1csRulesJrnl01
 _key: '!journal!Pf1csRulesJrnl01'
+_stats:
+  compendiumSource: null
+  coreVersion: '14.371'
+  createdTime: 1798238345776
+  duplicateSource: null
+  exportSource: null
+  lastModifiedBy: null
+  modifiedTime: 1798238345776
+  systemId: null
+  systemVersion: null
 categories: []
 flags: {}
 folder: null
@@ -9,6 +19,16 @@ ownership:
 pages:
   - _id: Pf1csConcealed01
     _key: '!journal.pages!Pf1csRulesJrnl01.Pf1csConcealed01'
+    _stats:
+      compendiumSource: null
+      coreVersion: '14.371'
+      createdTime: null
+      duplicateSource: null
+      exportSource: null
+      lastModifiedBy: null
+      modifiedTime: null
+      systemId: null
+      systemVersion: null
     category: null
     flags: {}
     image: {}
