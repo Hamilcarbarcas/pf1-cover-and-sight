@@ -113,6 +113,11 @@ function closestOnRing(points, x, y) {
   return [bestX, bestY];
 }
 
+/** Limits' answer for one point. No range of our own: sight range is applied elsewhere. */
+function withinLimits(visionSource, point) {
+  return visionSource._testLimit(LIMIT_MODE.id, Infinity, point, visionSource.level);
+}
+
 /** Does any of this shape lie within what Limits regions leave of the observer's sight? § 13.4.5. */
 function limitsReach(visionSource, shape, elevation) {
   if (typeof visionSource._testLimit !== "function") return true;
@@ -120,7 +125,7 @@ function limitsReach(visionSource, shape, elevation) {
   const reaches = (x, y) => {
     point.x = x;
     point.y = y;
-    return visionSource._testLimit(LIMIT_MODE, point);
+    return withinLimits(visionSource, point);
   };
   for (const { points } of shape.polygons) {
     const stride = Math.max(1, Math.floor(points.length / (2 * LIMIT_SAMPLES))) * 2;
@@ -169,7 +174,7 @@ function clipToReach(visionSource, rings, elevation) {
   const reaches = (cos, sin, r) => {
     point.x = ox + (r * cos);
     point.y = oy + (r * sin);
-    return visionSource._testLimit(LIMIT_MODE, point);
+    return withinLimits(visionSource, point);
   };
   const radii = new Float64Array(REACH_RAYS);
   let cut = false;
