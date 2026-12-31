@@ -122,14 +122,14 @@ export function assess(from, to, { mode = "auto", concealment = true } = {}) {
     columns: COLUMNS,
     softCover: { downed: setting(SETTING_DOWNED), downedSizes: setting(SETTING_DOWNED_SIZES), body: bodyFraction() },
   };
-  const cover = assessCover(attacker, target, world, { mode: rules === "melee" ? "melee" : "ranged" });
+  const cover = assessCover(attacker, target, world, { mode: rules });
   // Stealth S16: which creatures give the soft cover.
   cover.softBy = cover.soft
     ? [...new Set(cover.lines.flatMap((l) => l.creatures))].map((id) => canvas.tokens.get?.(id)?.document?.uuid).filter(Boolean)
     : [];
   // `concealment: false` (the icons, § 10.18) leaves it to the caller, who skips it under total cover.
   const found = concealment
-    ? concealmentAgainst(attacker.token.actor, [target.token], { attackerToken: attacker.token })
+    ? concealmentAgainst(attacker.token.actor, [target.token], { attackerToken: attacker.token, mode: rules })
     : null;
 
   return {
@@ -154,8 +154,8 @@ export function clearExplain() {
 }
 
 /**
- * Draw the attacker's chosen aim point, the target square it picked, and each line up to where it
- * meets that square, colored by how much it hides (green under 20%, yellow partial, red 50% or more),
+ * Draw the attacker's chosen aim point, the target square it picked (its whole space at range), and each
+ * line up to where it meets that, colored by how much it hides (green under 20%, yellow partial, red 50% or more),
  * with the hidden percentage at the contact. Logs the assessment and returns it.
  */
 export function explain(from, to, options) {

@@ -11,8 +11,10 @@ import { seenPastCover } from "../sight-over-walls/over-walls.mjs";
 const LIGHTING_ID = "pf1-lighting";
 const SELECTIVE_VISION_ID = "pf1-selective-vision";
 
-/** Detection modes that don't use sight: concealment is irrelevant to them (blindsight, tremorsense). */
-const NON_VISUAL = new Set(["blindSight", "feelTremor"]);
+/** Detection modes that make concealment irrelevant. */
+const NON_VISUAL = new Set(["blindSight"]);
+/** Modes that only pinpoint: the attacker knows the square, but concealment stands as if unperceived. */
+const PINPOINT = new Set(["feelTremor"]);
 /** Modes that don't need light (PF1 puts darkvision in basicSight). */
 const LIGHT_INDEPENDENT = new Set(["basicSight", ...NON_VISUAL]);
 /** Default average hidden fraction past concealing walls that conceals (§ 10.11); a setting overrides. */
@@ -100,32 +102,35 @@ function denied(from, to) {
 }
 
 /** Walls between them hide at least half the target on average (K1); never for adjacent melee (K2). */
-function behindConcealingWalls(from, to) {
+function behindConcealingWalls(from, to, mode) {
   const attacker = bodyOf(from);
   const target = bodyOf(to);
   if (!attacker || !target) return false;
-  if (adjacent(attacker, target, {}, canvas.dimensions.distance)) return false;
+  if (mode !== "ranged" && adjacent(attacker, target, {}, canvas.dimensions.distance)) return false;
   const walls = concealingWallsBetween(attacker, target);
   return walls.length > 0 && obscuredBy(attacker, target, walls) >= wallThreshold();
 }
 
 /**
- * The scene's concealment of `to` from `from`: total when denied or not perceived; nothing (and
- * invisibility waived) when perceived without sight; normal in dim light seen only by light, or
- * behind concealing walls.
+ * The scene's concealment of `to` from `from`: total when denied, not perceived, or only pinpointed
+ * (tremorsense); nothing (and invisibility waived) when perceived by blindsight; normal in dim light
+ * seen only by light, or behind concealing walls.
+ * @param {{mode?: "auto"|"melee"|"ranged"|"reach"}} [options]  "auto": melee rules when adjacent.
  * @returns {{variant: "normal"|"total"|null, seen: boolean}}
  */
-export function sceneConcealment(from, to) {
+export function sceneConcealment(from, to, { mode = "auto" } = {}) {
   if (denied(from, to)) return { variant: "total", seen: false };
   const perceived = perceptionOf(from, to);
   if (perceived && !perceived.visible) return { variant: "total", seen: false };
-  const reasons = perceived?.reasons ?? [];
+  const found = perceived?.reasons ?? [];
+  const reasons = found.filter((r) => !PINPOINT.has(r));
+  if (found.length && !reasons.length) return { variant: "total", seen: false };
   if (reasons.some((r) => NON_VISUAL.has(r))) return { variant: null, seen: true };
 
   const dim = lightingApi()?.TIER?.DIM ?? DIM;
   const byLightOnly = perceived && !reasons.some((r) => LIGHT_INDEPENDENT.has(r));
   if (byLightOnly && Number.isFinite(perceived.tier) && perceived.tier <= dim) return { variant: "normal", seen: true };
-  if (behindConcealingWalls(from, to)) return { variant: "normal", seen: !!perceived };
+  if (behindConcealingWalls(from, to, mode)) return { variant: "normal", seen: !!perceived };
   return { variant: null, seen: !!perceived };
 }
 

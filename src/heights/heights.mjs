@@ -58,6 +58,12 @@ export function wallBounds(wall) {
   return { bottom: bound(flags.wallBottom, -Infinity), top: bound(flags.wallTop, Infinity) };
 }
 
+/**
+ * Whether a wall is the side of a hole, its top the rim (flag `rim`): something at the rim's own height
+ * is over it, and a creature standing at the rim shows over it from below.
+ */
+export const isRim = (wall) => (wall?.document ?? wall)?.flags?.[MODULE_ID]?.rim === true;
+
 /** An edge's bottom and top. Only walls (and solid tiles' wall stand-ins) carry heights; other edges block at any height. */
 export function edgeBounds(edge) {
   if (edge?.type !== "wall") return { ...UNBOUNDED };

@@ -201,11 +201,12 @@ const projected = (eye, s, bottom, top) => [eye + (bottom - eye) / s, eye + (top
 /**
  * The line from aim point `p` toward target corner `c`, judged where it first touches the target's
  * square. Returns the contact point, the heights hidden there by each kind of obstacle, and which
- * walls and creatures did it.
+ * walls and creatures did it. `space`: where the line meets the target, when that is more than the one
+ * square; walls inside the space still hide the squares behind them.
  */
-function judgeLine(p, eye, c, square, target, { walls, creatures, body = SOFT_BODY }) {
-  const span = clipRect(p, c, square);
-  const tContact = span ? span[0] : 1;
+function judgeLine(p, eye, c, square, target, { walls, creatures, body = SOFT_BODY }, space = square) {
+  const tContact = clipRect(p, c, space)?.[0] ?? 1;
+  const tSquare = space === square ? tContact : clipRect(p, c, square)?.[0] ?? 1;
   const contact = { x: p.x + (c.x - p.x) * tContact, y: p.y + (c.y - p.y) * tContact };
   const strong = [];
   const weak = [];
@@ -215,8 +216,8 @@ function judgeLine(p, eye, c, square, target, { walls, creatures, body = SOFT_BO
 
   for (const wall of walls) {
     const t = crossT(p, c, wall.a, wall.b);
-    // Up to the contact, plus a hair: a wall flush with the square's edge sits right on it.
-    if (t === null || t > tContact + 1e-3) continue;
+    // Up to the square, plus a hair: a wall flush with its edge sits right on it.
+    if (t === null || t > tSquare + 1e-3) continue;
     const s = Math.min(t / tContact, 1);
     if (s <= EPS) continue;
     const span = projected(eye, s, wall.bottom, wall.top);
@@ -378,9 +379,13 @@ function gradeLines(lines, world) {
 const better = (a, b) => (RANK[a.grade] - RANK[b.grade]) || (a.hidden - b.hidden);
 const worse = (a, b) => -better(a, b);
 
+/** The lines from one aim point to the corners of every square of the target. */
+const linesToWhole = (p, attacker, target, scene) => target.squares.flatMap((square) =>
+  cornersOf(square).map((c) => judgeLine(p, attacker.eye, c, square, target, scene, target.bounds)));
+
 /**
- * The attacker's result against the target. Ranged and reach: the attacker picks its best corner
- * and the target's most favorable square; the four lines to that square's corners are averaged.
+ * The attacker's result against the target. Ranged and reach (C3): the attacker picks its best corner,
+ * and the lines to the corners of every square of the target are averaged, so a big target counts whole.
  * Adjacent melee (C2): every corner of the attacker's square counts, so its worst corner decides;
  * each side picks a square (C6); creatures don't count.
  * @param {object} attacker  body
@@ -411,11 +416,9 @@ export function assessCover(attacker, target, world, { mode = "ranged" } = {}) {
     }
   } else {
     for (const p of aimPoints(attacker)) {
-      for (const square of target.squares) {
-        const lines = judge(p, square);
-        const result = { ...gradeLines(lines, world), point: p, square, lines };
-        if (!best || better(result, best) < 0) best = result;
-      }
+      const lines = linesToWhole(p, attacker, target, scene);
+      const result = { ...gradeLines(lines, world), point: p, square: target.bounds, lines };
+      if (!best || better(result, best) < 0) best = result;
     }
   }
 
@@ -425,20 +428,17 @@ export function assessCover(attacker, target, world, { mode = "ranged" } = {}) {
 }
 
 /**
- * Concealment from walls (§ 10.11, K1): the same four lines, judged the same way, against walls that
- * block sight but not attacks. The attacker picks its corner and the target's square. Returns the
- * least average hidden fraction, 0 to 1.
+ * Concealment from walls (§ 10.11, K1): the ranged cover lines, judged the same way, against walls that
+ * block sight but not attacks. The attacker picks its corner. Returns the least average hidden
+ * fraction, 0 to 1.
  */
 export function obscuredBy(attacker, target, walls) {
   if (!walls.length) return 0;
   const scene = { walls: walls.map((w) => ({ ...w, loe: "block" })), creatures: [] };
   let best = 1;
   for (const p of aimPoints(attacker)) {
-    for (const square of target.squares) {
-      const lines = cornersOf(square).map((c) => judgeLine(p, attacker.eye, c, square, target, scene));
-      best = Math.min(best, mean(lines, "hidden"));
-      if (best === 0) return 0;
-    }
+    best = Math.min(best, mean(linesToWhole(p, attacker, target, scene), "hidden"));
+    if (best === 0) return 0;
   }
   return best;
 }

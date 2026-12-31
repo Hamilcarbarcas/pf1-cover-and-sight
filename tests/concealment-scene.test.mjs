@@ -130,6 +130,31 @@ await test("blindsight: nothing conceals, even behind a curtain", () => {
   assert.deepEqual(sceneConcealment(A, T), { variant: null, seen: true });
 });
 
+await test("tremorsense alone only pinpoints: total, invisibility stands", () => {
+  perceiveResult = seen(["feelTremor"], 4);
+  assert.deepEqual(sceneConcealment(A, T), { variant: "total", seen: false });
+});
+
+await test("tremorsense beside another sense changes nothing", () => {
+  perceiveResult = seen(["lightPerception", "feelTremor"], 2);
+  assert.deepEqual(sceneConcealment(A, T), { variant: "normal", seen: true });
+  perceiveResult = seen(["lightPerception", "feelTremor"], 4);
+  assert.deepEqual(sceneConcealment(A, T), { variant: null, seen: true });
+  perceiveResult = seen(["blindSight", "feelTremor"], 1);
+  assert.deepEqual(sceneConcealment(A, T), { variant: null, seen: true });
+});
+
+await test("the light level is asked for when only tremorsense ignores light", () => {
+  let options = null;
+  const api = modules["pf1-lighting"].api;
+  api.perceive = (from, targets, o) => { options = o; return perceive(from, targets); };
+  perceiveResult = seen(["lightPerception"]);
+  sceneConcealment(A, T);
+  api.perceive = perceive;
+  assert.equal(options.needTier(["lightPerception", "feelTremor"]), true);
+  assert.equal(options.needTier(["blindSight"]), false);
+});
+
 await test("a curtain (blocks sight, not movement) between: normal", () => {
   curtain(3);
   perceiveResult = seen(["lightPerception"]);
@@ -152,6 +177,19 @@ await test("adjacent: walls never conceal in melee (K2)", () => {
   curtain(1);
   perceiveResult = seen(["lightPerception"]);
   assert.equal(sceneConcealment(A, token("N", 1, 2)).variant, null);
+  assert.equal(sceneConcealment(A, token("N", 1, 2), { mode: "melee" }).variant, null);
+});
+
+await test("adjacent: a ranged attack through a curtain is concealed (K1)", () => {
+  curtain(1);
+  perceiveResult = seen(["lightPerception"]);
+  assert.equal(sceneConcealment(A, token("N", 1, 2), { mode: "ranged" }).variant, "normal");
+});
+
+await test("a melee attack past adjacent uses the ranged rules", () => {
+  curtain(3);
+  perceiveResult = seen(["lightPerception"]);
+  assert.equal(sceneConcealment(A, T, { mode: "melee" }).variant, "normal");
 });
 
 await test("a sightless attacker token (no vision): walls still count, perception isn't asked", () => {

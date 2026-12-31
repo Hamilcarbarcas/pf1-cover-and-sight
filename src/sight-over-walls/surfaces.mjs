@@ -314,6 +314,74 @@ export function registerSolids(id, provider) {
   invalidate();
 }
 
+const openingProviders = new Map();
+let openingCache = null;
+
+/**
+ * § 19: holes through surfaces, such as a pit dug in a raised floor: `provider(scene)` returns
+ * `[{ bottom, top, contains(x, y), polygons? }]`. With its outline as `polygons` (holes wound against their
+ * outer ring), its near edge hides its floor from above (§ 19.1). No surface from above `bottom` up to `top` is there inside one.
+ * Call {@link invalidateSurfaces} when the answer changes.
+ */
+export function registerOpenings(id, provider) {
+  openingProviders.set(id, provider);
+  invalidate();
+}
+
+/** Every opening on the viewed level. */
+export function openings() {
+  if (!openingCache) {
+    openingCache = [];
+    for (const [id, provider] of openingProviders) {
+      try {
+        openingCache.push(...(provider(canvas.scene) ?? []));
+      } catch (err) {
+        console.error(`${MODULE_ID} | surfaces: opening provider "${id}" failed.`, err);
+      }
+    }
+  }
+  return openingCache;
+}
+
+/** Whether a surface at this elevation is open at a point. */
+export function openAt(p, elevation) {
+  if (!openingProviders.size) return false;
+  return openings().some((o) => (elevation > o.bottom) && (elevation <= o.top + 1e-6) && o.contains(p.x, p.y));
+}
+
+// Set while core tests sight from one level to another, which no hole opens: a pit has a floor.
+let betweenLevels = false;
+
+/** Wraps `DetectionMode._testCollision`, which every sense's line test goes through. */
+export function sightCollision(wrapped, visionSource, test, ...args) {
+  const was = betweenLevels;
+  betweenLevels = !!visionSource.level && !!test.level && (visionSource.level !== test.level);
+  try {
+    return wrapped(visionSource, test, ...args);
+  } finally {
+    betweenLevels = was;
+  }
+}
+
+/**
+ * § 19: core's Define Surface floors are open there too. Wraps `Scene#testSurfaceCollision`, and only where
+ * core finds a collision: crossings inside an opening are dropped. Openings are the viewed level's.
+ */
+export function surfaceCollision(wrapped, origin, destination, config = {}) {
+  const result = wrapped(origin, destination, config);
+  if (betweenLevels || !openingProviders.size || !result || (result.length === 0) || (this !== canvas.scene)) return result;
+  const level = config.level?.id ?? config.level;
+  if (level && canvas.level && (level !== canvas.level.id)) return result;
+
+  // "all" is in order along the ray, so its first is the closest.
+  const { mode = "any" } = config;
+  const all = (mode === "all") ? result : wrapped(origin, destination, { ...config, mode: "all" });
+  const solid = all.filter((p) => !openAt(p, p.elevation));
+  if (solid.length === all.length) return result;
+  if (mode === "all") return solid;
+  return (mode === "any") ? solid.length > 0 : solid[0] ?? null;
+}
+
 /** Drop the list and partitions; for solid providers whose answer changed. */
 export const invalidateSurfaces = () => invalidate();
 
@@ -362,6 +430,7 @@ export const surfaceGeneration = () => generation;
 
 function invalidate() {
   surfaceCache = null;
+  openingCache = null;
   partitions.clear();
   generation++;
 }

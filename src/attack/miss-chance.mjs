@@ -4,7 +4,7 @@
 
 import { MODULE_ID } from "../const.mjs";
 import { MISS_CHANCE, concealmentAgainst, hasBlindFight, loc, missChanceNote, whyOf } from "../concealment/concealment.mjs";
-import { SHARED_KEY } from "./attack-dialog.mjs";
+import { SHARED_KEY, modeFor } from "./attack-dialog.mjs";
 
 const FLAG = "missChance";
 const BUTTON_CLASS = "pf1cs-miss-chance";
@@ -20,7 +20,9 @@ function concealmentFor(actionUse) {
   if (chosen?.concealment !== undefined) {
     return chosen.concealment === "none" ? null : { variant: chosen.concealment, blind };
   }
-  return concealmentAgainst(attacker, actionUse.shared?.targets, { attackerToken: actionUse.token });
+  return concealmentAgainst(attacker, actionUse.shared?.targets, {
+    attackerToken: actionUse.token, mode: modeFor(actionUse.action),
+  });
 }
 
 /** Stamp one pending miss chance per attack into the card's data (§ 10.13). */

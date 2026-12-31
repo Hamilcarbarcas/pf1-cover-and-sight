@@ -15,6 +15,7 @@
 // ===========================================================================
 
 import { askedAbout } from "./over-walls.mjs";
+import { sightCollision, surfaceCollision } from "./surfaces.mjs";
 import { lineOfEffectOf } from "../cover/scene.mjs";
 import { CHANGED_HOOK as FLOOR_CHANGED_HOOK } from "../floor-height/floor-height.mjs";
 import { clearRevealShapes, warmRevealShapes } from "./reveals.mjs";
@@ -22,11 +23,12 @@ import { MODULE_ID, touchesFlag } from "../const.mjs";
 import { eyeHeight, eyeOf, sceneHeightsOn } from "../heights/heights.mjs";
 import { isEnabled, revealsEnabled, registerSettings } from "./settings.mjs";
 import { lighting } from "./lighting.mjs";
-import { traceSightline, sightlineClears, doorFeet } from "./sightline.mjs";
+import { traceToToken, sightlineClears, doorFeet } from "./sightline.mjs";
 import {
   roofOver, coveredByRoof, onOcclusionUpdate, invalidateRoofs, onRefreshTile, provideUnexplored,
 } from "./roofs.mjs";
 import { bumpUmbras, bumpWalls, umbrasActive, umbraStats, umbraSetFor, umbrasPending, provideUmbras, inCarve } from "./umbras.mjs";
+import { overHole } from "./holes.mjs";
 import { provideUmbraDepth } from "./umbra-depth.mjs";
 import { provideReveals, checkReveals, onRefreshToken, recheckTokenReveals, tokenSignatures } from "./token-reveals.mjs";
 
@@ -91,7 +93,12 @@ function testLOS(wrapped, visionSource, mode, target, test) {
   let inUmbra = false;
   let underRoof = false;
   try {
-    if (umbrasActive()) inUmbra = inCarve(umbraSetFor(visionSource), test.point);
+    if (umbrasActive()) {
+      const set = umbraSetFor(visionSource);
+      // A question's point carries its own feet; a creature over a pit isn't on the ground its edge hides.
+      const feet = question ? test.point.elevation : (target.document?.elevation ?? 0);
+      inUmbra = inCarve(set, test.point) && !overHole(set, test.point, feet);
+    }
     if (isEnabled() && sceneHeightsOn(canvas.scene)) {
       underRoof = !!roofOver(visionSource, test.point, isDoor ? doorFeet(target) : target.document.elevation);
     }
@@ -117,11 +124,9 @@ function testLOS(wrapped, visionSource, mode, target, test) {
   const top = question ? test.point.elevation + eyeHeight(target) : eyeOf(target);
   if (!Number.isFinite(eye) || !Number.isFinite(top)) return false;
 
-  let crossings = traceSightline(visionSource, test.point, eye, top);
-  if (question === "pastCover") {
-    crossings = crossings?.filter((c) => !c.edge || lineOfEffectOf(c.edge, visionSource.origin) === "none") ?? null;
-  }
-  return sightlineClears(crossings);
+  const keep = (question === "pastCover")
+    ? (c) => !c.edge || lineOfEffectOf(c.edge, visionSource.origin) === "none" : undefined;
+  return sightlineClears(traceToToken(visionSource, target, test.point, eye, top, keep));
 }
 
 // Core's pass runs untouched. Only a token it hides gets the second pass, so
@@ -199,6 +204,11 @@ Hooks.once("init", () => {
     { perf_mode: "FAST" }
   );
   libWrapper.register(MODULE_ID, "foundry.canvas.placeables.Token.prototype.isVisible", isVisible, "WRAPPER");
+  // § 19: holes through Define Surface floors, with or without sight over walls.
+  libWrapper.register(MODULE_ID, "foundry.documents.Scene.prototype.testSurfaceCollision", surfaceCollision,
+    "WRAPPER", { perf_mode: "FAST" });
+  libWrapper.register(MODULE_ID, "foundry.canvas.perception.DetectionMode._testCollision", sightCollision,
+    "WRAPPER", { perf_mode: "FAST" });
   // § 12.11: occlusion changes do not re-test visibility on their own. Each of core's three occlusion
   // steps reads token elevations: the mask, the occluded objects, and the occluded surfaces.
   for (const method of ["_updateOcclusionMask", "_updateOccludedObjects", "_updateOccludedSurfaces"]) {

@@ -2,7 +2,8 @@
 
 import { MODULE_ID } from "./const.mjs";
 import { sightOverWallsApi, isRoof } from "./sight-over-walls/sight-over-walls.mjs";
-import { registerSolids, invalidateSurfaces, tileShape } from "./sight-over-walls/surfaces.mjs";
+import { registerSolids, registerOpenings, invalidateSurfaces, tileShape } from "./sight-over-walls/surfaces.mjs";
+import { bumpUmbras } from "./sight-over-walls/umbras.mjs";
 import { floorHeightApi, floorRegions, floorAt } from "./floor-height/floor-height.mjs";
 import { tileOptionsApi } from "./tile-options/tile-options.mjs";
 import { setVisionHeight, setVaultHeight, setTokenHeights } from "./heights/vault-height.mjs";
@@ -30,8 +31,15 @@ export const api = {
   icons: iconsApi,
   floorHeight: floorHeightApi,
   tileOptions: tileOptionsApi,
-  /** Solids other modules add to the surface engine, and the tile outline tracer. */
-  surfaces: { registerSolids, invalidateSurfaces, tileShape },
+  /** Solids and openings other modules add to the surface engine, and the tile outline tracer. */
+  surfaces: {
+    registerSolids, registerOpenings, tileShape,
+    // pf1-lighting keeps the umbras it was given until told otherwise.
+    invalidateSurfaces: () => {
+      invalidateSurfaces();
+      bumpUmbras();
+    },
+  },
   /** Floor Height regions on a scene, highest top first: `{ region, top, castShadows }`. */
   floorRegions,
   floorAt,

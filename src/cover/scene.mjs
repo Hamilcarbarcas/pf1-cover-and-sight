@@ -3,7 +3,7 @@
 // plan, CS-7).
 
 import { MODULE_ID } from "../const.mjs";
-import { edgeBounds, lyingDown, ownerOf, tokenHeights } from "../heights/heights.mjs";
+import { edgeBounds, lyingDown, ownerOf, sceneHeightsOn, tokenHeights } from "../heights/heights.mjs";
 import { floorRegions } from "../floor-height/floor-height.mjs";
 import { hullBetween, segmentMeetsHull } from "./geometry.mjs";
 
@@ -33,6 +33,9 @@ export function lineOfEffectOf(edge, origin) {
   return "block";
 }
 
+/** An edge's heights; unlimited on a scene with heights turned off. */
+const boundsOf = (edge) => (sceneHeightsOn() ? edgeBounds(edge) : { bottom: -Infinity, top: Infinity });
+
 /** Walls within the box around two bodies, as geometry walls seen from the first. */
 export function wallsBetween(a, b) {
   const minX = Math.min(a.bounds.x, b.bounds.x);
@@ -48,7 +51,7 @@ export function wallsBetween(a, b) {
     if (!segmentMeetsHull(hull, edge.a, edge.b)) continue;
     const loe = lineOfEffectOf(edge, origin);
     if (loe === "none") continue;
-    const { bottom, top } = edgeBounds(edge);
+    const { bottom, top } = boundsOf(edge);
     out.push({ id: edge.id, a: { x: edge.a.x, y: edge.a.y }, b: { x: edge.b.x, y: edge.b.y }, bottom, top, loe });
   }
   out.push(...floorEdges(rect, hull));
@@ -75,7 +78,7 @@ export function concealingWallsBetween(a, b) {
     if (lineOfEffectOf(edge, origin) !== "none") continue;
     if (edge.direction && edge.orientPoint(origin) === edge.direction) continue;
     if (edge.applyThreshold?.("sight", origin)) continue;
-    const { bottom, top } = edgeBounds(edge);
+    const { bottom, top } = boundsOf(edge);
     out.push({ id: edge.id, a: { x: edge.a.x, y: edge.a.y }, b: { x: edge.b.x, y: edge.b.y }, bottom, top });
   }
   return out;

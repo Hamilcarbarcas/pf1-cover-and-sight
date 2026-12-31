@@ -3,6 +3,22 @@
 All notable changes to this module are documented here. Release notes are taken from the section
 matching each release tag.
 
+## [Unreleased]
+
+### Added
+
+- For other modules: walls flagged as the side of a hole (`rim`), which lights level with the top shine over
+  and from below which a creature beside the edge can be seen; and `api.surfaces.registerOpenings`, for holes
+  through raised floors, Foundry's Define Surface regions included. A hole's near edge hides its floor from above, unless the
+  observer is beside it.
+
+### Fixed
+
+- Cover and concealment count walls at full height on a scene with **Wall and token heights** off, as sight already did.
+- Ranged attacks, and melee attacks against targets that are not adjacent, work out cover and concealment from the whole of a creature larger than one square, not its easiest square. Adjacent melee still uses the easiest square.
+- A ranged attack against an adjacent target counts concealing walls between the two.
+- Tremorsense no longer removes concealment. A target perceived only by tremorsense has total concealment.
+
 ## [0.1.0] - 2026-12-23
 
 First public release, for Foundry v14 and Pathfinder 1e v12.0. Requires libWrapper and PF1 Lighting.

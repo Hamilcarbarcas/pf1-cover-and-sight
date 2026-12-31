@@ -18,7 +18,7 @@
 
 import { MODULE_ID, flagOf, touchesFlag } from "../const.mjs";
 import {
-  SETTING_DEFAULTS, sceneHeightsOn, ownerOf, wallBounds, eyeHeight, stepTopOf, invalidateHeightSettings,
+  SETTING_DEFAULTS, sceneHeightsOn, ownerOf, wallBounds, isRim, eyeHeight, stepTopOf, invalidateHeightSettings,
 } from "./heights.mjs";
 
 const LABEL_NAME = `${MODULE_ID}-wall-height`;
@@ -118,7 +118,7 @@ function testEdgeInclusion(wrapped, edge, edgeTypes) {
   const span = spanOf(this);
   if (!span) return result;
   const { bottom, top } = wallBounds(owner);
-  return (span.bottom >= bottom) && (span.top <= top);
+  return (span.bottom >= bottom) && (isRim(owner) ? (span.top < top) : (span.top <= top));
 }
 
 /* -------------------------------------------- */

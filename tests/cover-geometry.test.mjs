@@ -226,10 +226,41 @@ await test("a line skimming a neighbor's space beside the target: no soft cover 
 
 /* ---- big creatures and melee ------------------------------------------------ */
 
-await test("a Large target half behind a wall: the attacker picks the open square", () => {
-  const w = wall("w", 4, -5, 4, 3);
-  const r = geo.assessCover(body("A", 0, 3), body("T", 6, 2, { n: 2, size: 5, height: 11.4 }), world([w]));
-  assert.ok(["none", "partial"].includes(r.grade), r.grade);
+await test("a Large target half behind a wall: counted whole at range and with reach, the open square for adjacent melee", () => {
+  const w = wall("w", 5.9, -5, 5.9, 3);
+  const A = body("A", 0, 3);
+  const T = body("T", 6, 2, { n: 2, size: 5, height: 11.4 });
+  const ranged = geo.assessCover(A, T, world([w]), { mode: "ranged" });
+  assert.ok(ranged.hidden >= 0.25 && ranged.hidden <= 0.5, `hidden ${ranged.hidden}`);
+  assert.equal(ranged.grade, "partial");
+  assert.equal(geo.assessCover(A, T, world([w]), { mode: "reach" }).hidden, ranged.hidden);
+  const beside = body("N", 5, 3);
+  assert.equal(geo.assessCover(beside, T, world([w]), { mode: "melee" }).grade, "none");
+});
+
+await test("a Large target with one square of four behind a wall: partial at range", () => {
+  // An L around the top-left square, inside the target's space.
+  const T = body("T", 6, 2, { n: 2, size: 5, height: 11.4 });
+  const r = geo.assessCover(body("A", 0, 4), T, world([wall("v", 6, 1, 6, 3), wall("h", 6, 3, 7, 3)]));
+  assert.equal(r.grade, "partial", `hidden ${r.hidden}`);
+});
+
+await test("a Large target astride a wall: its far half is hidden at range", () => {
+  const T = body("T", 6, 2, { n: 2, size: 5, height: 11.4 });
+  const r = geo.assessCover(body("A", 0, 2), T, world([wall("w", 7, -5, 7, 10)]));
+  assert.ok(near(r.hidden, 0.5, 0.13), `hidden ${r.hidden}`);
+});
+
+await test("a low wall in front of a Large target hides its share of the height, not less for the far squares", () => {
+  const T = body("T", 6, 2, { n: 2, size: 5, height: 11.4 });
+  const r = geo.assessCover(body("A", 0, 2), T, world([wall("w", 6, -5, 6, 10, { bottom: 0, top: 5.7 })]));
+  assert.ok(near(r.hidden, 0.5), `hidden ${r.hidden}`);
+});
+
+await test("a Medium creature in front of part of a Large target: less than cover at range", () => {
+  const T = body("T", 6, 2, { n: 2, size: 5, height: 11.4 });
+  const r = geo.assessCover(body("A", 0, 2), T, world([], [body("B", 5, 2)]));
+  assert.ok(["none", "partial"].includes(r.grade), `${r.grade} ${r.hidden}`);
 });
 
 await test("melee across a wall stub between diagonal neighbors: cover of some kind (C2)", () => {

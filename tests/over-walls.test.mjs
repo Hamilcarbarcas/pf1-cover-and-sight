@@ -86,8 +86,8 @@ function token(i, j) {
   return t;
 }
 /** An upright wall across the view at column `x`. */
-function wall(x, { top, move = 20, sight = 20, loe } = {}) {
-  const flags = { [ID]: { wallTop: top, wallBottom: 0, ...(loe ? { lineOfEffect: loe } : {}) } };
+function wall(x, { top, bottom = 0, rim, move = 20, sight = 20, loe } = {}) {
+  const flags = { [ID]: { wallTop: top, wallBottom: bottom, ...(rim ? { rim } : {}), ...(loe ? { lineOfEffect: loe } : {}) } };
   edges.push({
     type: "wall", a: { x: x * S, y: -900 }, b: { x: x * S, y: 900 }, move, sight, direction: 0, priority: 0,
     object: { flags, document: { flags } }, orientPoint: () => 1, isLimited: () => sight === 10, applyThreshold: () => false,
@@ -149,6 +149,68 @@ await test("a path: its own centers, not where the token stands", () => {
   const p = { x: 750, y: 50 };
   assert.equal(seenOverWalls([T], () => seen(p), { points: [p] }), true);
   assert.equal(seenOverWalls([T], () => seen(), { points: [p] }), false);
+});
+
+await test("from a 30 ft pit: a creature beside the rim is seen, one a square back isn't, nor past a real wall", () => {
+  const deep = new Source();
+  deep.object = token(0, 0);
+  deep.object.document.elevation = -30;
+  deep.origin = { ...deep.object.center, elevation: -24.5 };
+  const from = (i, j = 0) => {
+    const t = token(i, j);
+    t.w = t.h = S;
+    const test = () => testLOS.call(mode, () => false, deep, {}, t, { point: { ...t.center, elevation: 0 } });
+    return seenOverWalls([t], test);
+  };
+  wall(2, { top: 0, bottom: -30, rim: true });
+  assert.equal(from(2), true);
+  assert.equal(from(2, 1), true, "diagonally");
+  assert.equal(from(3), false);
+  wall(1.9, { top: 10 });
+  edges.at(-1).object.flags[ID].wallBottom = -30;
+  assert.equal(from(2), false);
+  edges.length = 0;
+  wall(2, { top: 0, bottom: -30 });
+  assert.equal(from(2), false, "an ordinary wall keeps the center line");
+});
+
+await test("a pit in a Define Surface floor: open inside it, solid elsewhere and on other levels", async () => {
+  const { registerOpenings } = await import(new URL("../src/sight-over-walls/surfaces.mjs", import.meta.url));
+  const collide = wrappers["foundry.documents.Scene.prototype.testSurfaceCollision"];
+  const { scene } = canvas;
+  // Core's answer for floors at 20 (over the pit's rim) and 40, on a ray along x.
+  const core = (a, b, { mode = "any" } = {}) => {
+    const hits = [20, 40].map((elevation) => ({ elevation, t: (elevation - a.elevation) / (b.elevation - a.elevation) }))
+      .filter(({ t }) => (t > 0) && (t < 1)).sort((p, q) => p.t - q.t)
+      .map(({ elevation, t }) => ({ x: a.x + (t * (b.x - a.x)), y: 0, elevation }));
+    return (mode === "any") ? hits.length > 0 : (mode === "all") ? hits : hits[0] ?? null;
+  };
+  const ask = (a, b, config, on = scene) => collide.call(on, core, a, b, config);
+  const at = (x, elevation) => ({ x, y: 0, elevation });
+  assert.equal(ask(at(50, 25), at(50, -5)), true, "no pit");
+  registerOpenings("test", () => [{ bottom: -10, top: 20, contains: (x) => (x > 0) && (x < 100) }]);
+  canvas.level = { id: "up", elevation: { base: 20 } };
+  try {
+    assert.equal(ask(at(50, 25), at(50, -5), { level: "up" }), false, "down");
+    assert.equal(ask(at(50, -5), at(50, 25), { level: canvas.level }), false, "up");
+    assert.equal(ask(at(150, 25), at(150, -5), { level: "up" }), true, "beside it");
+    assert.equal(ask(at(50, 25), at(50, -5), { level: "down" }), true, "another level");
+    assert.equal(ask(at(50, 25), at(50, -5), { level: "up" }, {}), true, "another scene");
+    const sight = wrappers["foundry.canvas.perception.DetectionMode._testCollision"];
+    const down = () => ask(at(50, 25), at(50, -5), { level: "up" });
+    const other = { id: "down" };
+    assert.equal(sight(down, { level: canvas.level }, { level: canvas.level }), false, "within the level");
+    assert.equal(sight(down, { level: canvas.level }, { level: other }), true, "to a token on another level");
+    assert.equal(sight(down, { level: other }, { level: canvas.level }), true, "from one");
+    assert.equal(down(), false, "over afterwards");
+    assert.equal(ask(at(50, 45), at(50, -5), { level: "up" }), true, "a floor above the rim");
+    assert.equal(ask(at(50, -5), at(50, 45), { mode: "closest" }).elevation, 40);
+    assert.equal(ask(at(50, -5), at(50, 25), { mode: "closest" }), null);
+    assert.deepEqual(ask(at(50, -5), at(50, 45), { mode: "all" }).map((p) => p.elevation), [40]);
+  } finally {
+    delete canvas.level;
+    registerOpenings("test", () => []);
+  }
 });
 
 await test("a question that throws is still over", () => {

@@ -4,7 +4,7 @@
 
 import { MODULE_ID } from "../const.mjs";
 import { eyeOf, sceneHeightsOn } from "../heights/heights.mjs";
-import { tileShape, surfaces, surfaceGeneration, isSurfaceTile, onViewedLevel } from "./surfaces.mjs";
+import { tileShape, surfaces, openAt, surfaceGeneration, isSurfaceTile, onViewedLevel } from "./surfaces.mjs";
 import { isEnabled } from "./settings.mjs";
 import { bumpUmbras } from "./umbras.mjs";
 import { checkReveals } from "./token-reveals.mjs";
@@ -72,7 +72,7 @@ export function onRoof(roof, p) {
 
 /** The roof's opaque art, as tokens are judged against it (§ 12.2). */
 export function roofHolds(roof, p) {
-  if (!roof.bounds.contains(p.x, p.y)) return false;
+  if (!roof.bounds.contains(p.x, p.y) || openAt(p, roof.elevation)) return false;
   return roof.tile?.mesh?.containsCanvasPoint(p) ?? onRoof(roof, p);
 }
 

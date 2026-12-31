@@ -78,7 +78,22 @@ function depthMeshOf({ eye, origin }, bands, full) {
     indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
 
+  const flat = (polygon, depth) => {
+    const p = polygon.points;
+    const base = points.length / 2;
+    for (let i = 0; i < p.length; i += 2) {
+      points.push(p[i], p[i + 1]);
+      depths.push(depth);
+    }
+    for (const index of PIXI.utils.earcut(p)) indices.push(base + index);
+  };
+
   for (const band of bands) {
+    // § 19.1: a hole's floor. Its inner rings are filled too, but the carve leaves them out.
+    if (band.polygons) {
+      for (const polygon of band.polygons) flat(polygon, (band.top - band.floor) / full);
+      continue;
+    }
     if (!band.surface) {
       quad(band.a, band.b, band.k1, band.k2, band.top, band.floor);
       continue;
@@ -86,13 +101,7 @@ function depthMeshOf({ eye, origin }, bands, full) {
     const footDepth = (band.top - band.floor) / full;
     for (const polygon of band.surface.polygons) {
       const p = polygon.points;
-      const base = points.length / 2;
-      const triangles = PIXI.utils.earcut(p);
-      for (let i = 0; i < p.length; i += 2) {
-        points.push(p[i], p[i + 1]);
-        depths.push(footDepth);
-      }
-      for (const index of triangles) indices.push(base + index);
+      flat(polygon, footDepth);
       for (let i = 0; i < p.length; i += 2) {
         const a = { x: p[i], y: p[i + 1] };
         const b = { x: p[(i + 2) % p.length], y: p[(i + 3) % p.length] };

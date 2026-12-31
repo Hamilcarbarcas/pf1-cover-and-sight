@@ -154,12 +154,12 @@ const RANK = { normal: 1, total: 2 };
 const worse = (a, b) => ((RANK[b] ?? 0) > (RANK[a] ?? 0) ? b : a);
 const tokenOf = (t) => t?.object ?? t ?? null;
 
-function pairwise(attackerToken, targetToken) {
+function pairwise(attackerToken, targetToken, mode) {
   let found = null;
   let seen = false;
   for (const [id, provider] of providers) {
     try {
-      const result = provider(attackerToken, targetToken);
+      const result = provider(attackerToken, targetToken, { mode });
       const answer = result && typeof result === "object" ? result : { variant: result };
       if (answer.seen) seen = true;
       found = worse(found, normalize(answer.variant));
@@ -172,9 +172,10 @@ function pairwise(attackerToken, targetToken) {
 
 /**
  * The worst concealment among the targets, as this attacker sees them. Pairwise providers need the
- * attacker's token: pass it, or the actor's first token on the viewed scene is used.
+ * attacker's token: pass it, or the actor's first token on the viewed scene is used. `mode` is as for
+ * `assess`: "ranged" keeps the ranged rules against an adjacent target.
  */
-export function concealmentAgainst(attacker, targets, { attackerToken } = {}) {
+export function concealmentAgainst(attacker, targets, { attackerToken, mode = "auto" } = {}) {
   const blind = !!attacker?.statuses?.has("blind");
   const fromToken = providers.size
     ? tokenOf(attackerToken) ?? tokenOf(attacker?.token) ?? attacker?.getActiveTokens?.()[0] ?? null
@@ -182,7 +183,7 @@ export function concealmentAgainst(attacker, targets, { attackerToken } = {}) {
   let worst = null;
   for (const target of targets ?? []) {
     const toToken = tokenOf(target);
-    const pair = !blind && fromToken && toToken?.document ? pairwise(fromToken, toToken) : { variant: null, seen: false };
+    const pair = !blind && fromToken && toToken?.document ? pairwise(fromToken, toToken, mode) : { variant: null, seen: false };
     const own = blind ? "total" : concealmentOf(target?.actor, { ignoreInvisible: pair.seen });
     const variant = worse(own, pair.variant);
     if (variant === "total") return { variant, blind };

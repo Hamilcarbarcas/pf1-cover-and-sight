@@ -161,6 +161,15 @@ await test("lights span their elevation to their range top", () => {
   assert.equal(blocks(wall({ top: 12 })), true);
 });
 
+await test("a rim wall stops what is below its top, not a light level with it", () => {
+  const rim = { flags: { "pf1-cover-and-sight": { wallTop: 0, wallBottom: -30, rim: true } } };
+  const at = (elevation) => sweepWith({ x: 0, y: 0, elevation }, { type: "light", source: { object: new AmbientLight({ elevation, flags: {} }) } });
+  assert.equal(at(0)(rim), false);
+  assert.equal(at(-1)(rim), true);
+  assert.equal(at(-30)(rim), true);
+  assert.equal(at(0)(wall({ top: 0, bottom: -30 })), true);
+});
+
 await test("no source object, or the scene switch off: every wall blocks, as in core", () => {
   assert.equal(sweepWith({ x: 0, y: 0, elevation: 0 }, { type: "sight" })(wall({ top: 1 })), true);
   canvas.scene.flags["pf1-cover-and-sight"] = { heights: false };

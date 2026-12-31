@@ -56,7 +56,7 @@ function ignoresFor(actionUse) {
 /*  Defaults                                    */
 /* -------------------------------------------- */
 
-function modeFor(action) {
+export function modeFor(action) {
   if (MELEE.has(action?.actionType)) return "melee";
   return "ranged";
 }

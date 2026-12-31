@@ -49,7 +49,7 @@ Adds wall and token heights, sight over low walls, cover, and concealment to Pat
 ## Cover
 
 Cover is worked out between two tokens from the walls, heights, and creatures between them. Lines run from
-the attacker's best corner to the four corners of the target's square. Each line counts how much of the
+the attacker's best corner to the corners of the target's square. Each line counts how much of the
 target's height is hidden along it, and the average sets the cover:
 
 | Hidden | Cover |
@@ -63,7 +63,10 @@ target's height is hidden along it, and the average sets the cover:
 The percentages can be changed in the settings, and partial and improved cover can be turned off (both
 become +4).
 
-- **Adjacent melee** uses the attacker's worst corner.
+- **Ranged attacks**, and melee attacks against a target that is not adjacent, count every square of a
+  creature larger than one square.
+- **Adjacent melee** uses the attacker's worst corner, and whichever of the target's squares is easiest
+  to hit.
 - **Creatures in the way** give soft cover, +4 at most, against ranged and reach attacks. Tiny or smaller
   creatures, and creatures more than one size smaller than the target, are not counted. By default, prone,
   unconscious, and dead creatures count only when larger than the target.
@@ -90,11 +93,12 @@ Concealment also comes from what the attacker can perceive:
 | --- | --- |
 | The attacker cannot perceive the target (darkness, out of sight range, invisibility, behind a curtain) | Total |
 | The target is in dim light and the attacker has no darkvision reaching it | Normal |
-| Walls that block sight but not attacks hide at least half the target. Not in adjacent melee | Normal |
+| Walls that block sight but not attacks hide at least half the target. Not for melee attacks against an adjacent target | Normal |
 | The attacker is blinded | Total |
 
-Blindsight and tremorsense that reach the target ignore the first three rows, and an attacker who sees
-invisibility ignores invisibility. Cover never gives concealment.
+Blindsight that reaches the target ignores the first three rows, and an attacker who sees invisibility
+ignores invisibility. Tremorsense only pinpoints: a target perceived by nothing else has total concealment.
+Cover never gives concealment.
 
 Darkness, dim light, and special senses count only when the attacker's token has vision enabled.
 

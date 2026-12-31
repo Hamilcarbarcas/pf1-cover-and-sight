@@ -6,7 +6,7 @@ import { listSurfaces, describePartition, drawSurfaces, clearSurfaces, surfaceSt
 import { revealsFor, revealStats, explainReveals, drawRevealShapes, clearRevealShapeOverlay } from "./reveals.mjs";
 import { workerStats } from "./umbra-worker-client.mjs";
 import { seenOverWalls } from "./over-walls.mjs";
-import { includesEdge, sweepConfig, traceSightline, sightlineClears } from "./sightline.mjs";
+import { includesEdge, sweepConfig, traceToToken, sightlineClears } from "./sightline.mjs";
 import { roofs, roofsFor, roofOver, coveredByRoof, provideUnexplored } from "./roofs.mjs";
 import { umbrasActive, umbraStats, umbraGeneration, umbrasFor, umbraSetFor, umbraAt } from "./umbras.mjs";
 import { seeHeight } from "./settings.mjs";
@@ -27,7 +27,7 @@ function explain(observer, target) {
 
   const eye = eyeOf(observer);
   const top = eyeOf(target);
-  const crossings = traceSightline(visionSource, target.center, eye, top);
+  const crossings = traceToToken(visionSource, target, target.center, eye, top);
   const umbra = umbraAt(visionSource, target.center);
   const roof = roofOver(visionSource, target.center, target.document.elevation);
   const covering = coveredByRoof(target);
@@ -43,7 +43,7 @@ function explain(observer, target) {
     crossings: (crossings ?? []).map((c) => ({
       wall: c.edge ? (ownerOf(c.edge)?.id ?? c.edge.id) : null,
       roof: planeId(c.roof),
-      type: c.roof ? "roof" : c.edge.type,
+      type: c.roof ? "roof" : c.hole ? "hole" : c.edge.type,
       sightlineHeight: Math.round(c.z * 100) / 100,
       bottom: c.bottom,
       top: c.top,

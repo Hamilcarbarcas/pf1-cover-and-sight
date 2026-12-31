@@ -10,6 +10,7 @@ import { available as workerAvailable, submit as submitToWorker, forgetRings } f
 import { includesEdge, sweepConfig } from "./sightline.mjs";
 import { isEnabled, umbrasEnabled, seeHeight, workerEnabled } from "./settings.mjs";
 import { lighting } from "./lighting.mjs";
+import { hiddenInHoles } from "./holes.mjs";
 import { tokenSignatures } from "./token-reveals.mjs";
 
 // How far past a wall the floor beneath an umbra is sampled (§ 11.5): regions are drawn on wall
@@ -235,6 +236,7 @@ function bandsBySurface(visionSource, { eye, origin, config, bounds, maxScale })
   const { segments, candidates } = wallCasters(bands, config);
   for (const segment of segments) castWall(bands, segment);
   castSurfaces(bands);
+  castHoles(bands, visionSource.object);
   return bandResult(bands, { candidates, started });
 }
 
@@ -379,6 +381,16 @@ function castSurfaces(bands) {
   }
 }
 
+/** § 19.1: what the near edge of a hole hides of its floor, at one depth throughout. */
+function castHoles(bands, token) {
+  const { eye, origin, bounds } = bands;
+  bands.holes = hiddenInHoles({ eye, origin, token, bounds });
+  for (const { top, bottom, polygons } of bands.holes) {
+    bands.whole.push(...polygons);
+    bands.shaded.push({ polygons, top, floor: bottom, height: top });
+  }
+}
+
 /** The bands as umbraSetFor and the merge take them. */
 function bandResult(bands, { candidates, started }) {
   const { cells, groups, bounds, skipped, umbras } = bands;
@@ -391,14 +403,14 @@ function bandResult(bands, { candidates, started }) {
   // own array when nothing is skipped, which is what clearedAbove caches on.
   const floors = cells.some((c) => skipped(c.surface)) ? cells.filter((c) => !skipped(c.surface)) : cells;
   return {
-    umbras, whole: bands.whole, groups: landed, shaded: bands.shaded, floors, bandsMs: performance.now() - started,
+    umbras, whole: bands.whole, groups: landed, shaded: bands.shaded, holes: bands.holes, floors, bandsMs: performance.now() - started,
     report: { candidates, cells: cells.length, umbras: umbras.length, straddled: bands.straddled, planes: bands.planesCast,
       groups: groups.size },
   };
 }
 
 /** Clipper winds every outer ring alike; match umbraOf's positive, keeping holes opposite. */
-function normalizedCarve(polygons) {
+export function normalizedCarve(polygons) {
   const carve = polygons.filter((p) => Math.abs(p.signedArea()) >= 1);
   const largest = carve.reduce((m, p) => ((Math.abs(p.signedArea()) > Math.abs(m?.signedArea() ?? 0)) ? p : m), null);
   if (largest && (largest.signedArea() < 0)) for (const p of carve) p.reverseOrientation();
@@ -519,7 +531,7 @@ export function umbraSetFor(visionSource) {
   const carve = defer ? hit.set.carve : mergeBands(bands);
   // `depth` is built on first request (§ 14.5); undefined until then.
   // A copy of the origin: core writes the source's own in place.
-  const set = { umbras, carve, carveBounds: defer ? hit.set.carveBounds : carve.map((p) => p.getBounds()), shaded,
+  const set = { umbras, holes: bands.holes, carve, carveBounds: defer ? hit.set.carveBounds : carve.map((p) => p.getBounds()), shaded,
     floors: floorCells, eye,
     origin: { x: origin.x, y: origin.y }, feet, bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
     depth: undefined };

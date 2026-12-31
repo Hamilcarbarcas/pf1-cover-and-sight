@@ -118,12 +118,12 @@ r.cover.hard;           // the same, from the walls alone: what's left without c
 r.cover.ac;             // 0, 2, 4, 8, or null for total
 r.cover.soft;           // the cover comes from a creature in the way
 r.cover.softBy;         // those creatures' token uuids
-r.cover.hidden;         // the four lines' average hidden fraction, 0 to 1
+r.cover.hidden;         // the lines' average hidden fraction, 0 to 1
 r.cover.lines;          // each line: from, to, contact, hidden, walls, creatures
 r.cover.lineOfEffect;   // false means total cover
 r.concealment.grade;    // "none" | "normal" | "total": the target's own, the scene's, fog
 
-// The same, drawn on the map: the chosen corner (white), the target square (blue), and each line
+// The same, drawn on the map: the chosen corner (white), the target square (blue; its whole space at range), and each line
 // up to where it touches the square, with how much it hides there (green under 20%, yellow partial,
 // red 50% or more). Logged to the console too.
 api.cover.explain(canvas.tokens.controlled[0], [...game.user.targets][0]);
@@ -143,9 +143,9 @@ api.cover.excludedBetween(from, to);    // the Set of excluded token ids for tha
 api.concealment.concealmentOf(actor);
 
 // The worst concealment among the targets, as this attacker sees them: { variant, blind } or null.
-api.concealment.concealmentAgainst(attackerActor, targets, { attackerToken });
+api.concealment.concealmentAgainst(attackerActor, targets, { attackerToken, mode });   // mode as for assess
 
-// Concealment that depends on the pair: (attackerToken, targetToken) => "normal" | "total" | null,
+// Concealment that depends on the pair: (attackerToken, targetToken, { mode }) => "normal" | "total" | null,
 // or { variant, seen } where seen: true means the attacker perceives the target (invisibility then
 // doesn't count). Returns a function that unregisters it. Register from `setup` on.
 const off = api.concealment.registerConcealmentProvider("my-module.fog", (attacker, target) => null);
@@ -222,13 +222,20 @@ Published at `init`, so it can be used from `setup` on.
 ```js
 // Add solids to the surface engine (a fog cloud's lid, say): (scene) => [{ region, top, kind }].
 api.surfaces.registerSolids("my-module.fog", (scene) => []);
-api.surfaces.invalidateSurfaces();      // after the solids change
+// Holes through surfaces (a pit in a raised floor): (scene) => [{ bottom, top, contains(x, y), polygons? }].
+// With its outline as `polygons`, the hole's near edge hides its floor and the creatures on it from above.
+// Sight and movement pass through core's Define Surface floors there too, on the viewed level.
+api.surfaces.registerOpenings("my-module.pit", (scene) => []);
+api.surfaces.invalidateSurfaces();      // after either changes
 api.surfaces.tileShape(tileOrToken);    // the traced outline of an image: { loops }
 
 api.floorRegions(scene, level);         // [{ region, top, castShadows }], highest first; viewed level by default
 api.floorAt({ x, y }, scene, elevation, level);  // ground height at a point
 api.isRoof(tileDocument);               // Restricts Light, fully opaque, not hidden
 ```
+
+A wall with `flags["pf1-cover-and-sight"].rim: true` is the side of a hole, its top the rim: a light level
+with the rim shines over it, and a creature standing beside the rim can be seen from below.
 
 Floor changes are announced on the `pf1-cover-and-sight.floorHeightChanged` hook.
 
