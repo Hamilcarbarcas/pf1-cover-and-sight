@@ -3,7 +3,7 @@
 All notable changes to this module are documented here. Release notes are taken from the section
 matching each release tag.
 
-## [Unreleased]
+## [0.2.0] - 2027-01-01
 
 ### Added
 
@@ -12,12 +12,17 @@ matching each release tag.
   through raised floors, Foundry's Define Surface regions included. A hole's near edge hides its floor from above, unless the
   observer is beside it.
 
+### Changed
+
+- Requires Pathfinder 1e v12.2 and PF1 Lighting v0.3.2.
+
 ### Fixed
 
 - Cover and concealment count walls at full height on a scene with **Wall and token heights** off, as sight already did.
 - Ranged attacks, and melee attacks against targets that are not adjacent, work out cover and concealment from the whole of a creature larger than one square, not its easiest square. Adjacent melee still uses the easiest square.
 - A ranged attack against an adjacent target counts concealing walls between the two.
 - Tremorsense no longer removes concealment. A target perceived only by tremorsense has total concealment.
+- Raised tiles shown over walls stop where a Limits region, such as fog, ends sight.
 
 ## [0.1.0] - 2026-12-23
 

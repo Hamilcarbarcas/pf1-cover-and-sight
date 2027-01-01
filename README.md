@@ -7,9 +7,9 @@ Adds wall and token heights, sight over low walls, cover, and concealment to Pat
 ## Requirements
 
 - Foundry VTT v14
-- Pathfinder 1e system v12.0
+- Pathfinder 1e system v12.2 or newer
 - [libWrapper](https://github.com/ruipin/fvtt-lib-wrapper)
-- [PF1 Lighting](https://github.com/Hamilcarbarcas/pf1-lighting) v0.3.1 or newer
+- [PF1 Lighting](https://github.com/Hamilcarbarcas/pf1-lighting) v0.3.2 or newer
 
 ## Contents
 
