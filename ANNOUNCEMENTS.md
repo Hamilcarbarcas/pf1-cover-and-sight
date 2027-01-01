@@ -3,10 +3,7 @@
 ## [0.2.0] - 2027-01-01
 
 ## PF1 Cover and Sight V0.2.0 (Beta)
-Cover and concealment fixes, plus support for pits. Requires Foundry v14, Pathfinder 1e v12.2+, libWrapper, and PF1 Lighting v0.3.2+.
-
-**Added**
-- API support for pits and other holes in the floor.
+Cover and concealment fixes, plus API additions. Requires Foundry v14, Pathfinder 1e v12.2+, libWrapper, and PF1 Lighting v0.3.2+.
 
 **Fixed**
 - Ranged and reach attacks count cover from a large creature's whole space, not just its easiest square.
