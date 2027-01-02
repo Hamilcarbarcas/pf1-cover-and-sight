@@ -119,7 +119,7 @@ r.cover.ac;             // 0, 2, 4, 8, or null for total
 r.cover.soft;           // the cover comes from a creature in the way
 r.cover.softBy;         // those creatures' token uuids
 r.cover.hidden;         // the lines' average hidden fraction, 0 to 1
-r.cover.lines;          // each line: from, to, contact, hidden, walls, creatures
+r.cover.lines;          // each line: from, to, contact, hidden, walls, creatures, weight (its share of the average; 1 if absent)
 r.cover.lineOfEffect;   // false means total cover
 r.concealment.grade;    // "none" | "normal" | "total": the target's own, the scene's, fog
 

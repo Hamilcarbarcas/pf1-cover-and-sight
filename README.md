@@ -63,8 +63,11 @@ target's height is hidden along it, and the average sets the cover:
 The percentages can be changed in the settings, and partial and improved cover can be turned off (both
 become +4).
 
-- **Ranged attacks**, and melee attacks against a target that is not adjacent, count every square of a
-  creature larger than one square.
+- **Ranged attacks**, and melee attacks against a target that is not adjacent, count the whole space of a
+  creature larger than one square. By default, lines run to every grid intersection in its space, edges
+  included, which is closer to how much of it is really hidden. For the rules as written, set **Ranged cover
+  and concealment for large creatures** to **Outer corners (RAW)**: only the four outer corners of its space
+  count, for attacker and target.
 - **Adjacent melee** uses the attacker's worst corner, and whichever of the target's squares is easiest
   to hit.
 - **Creatures in the way** give soft cover, +4 at most, against ranged and reach attacks. Tiny or smaller

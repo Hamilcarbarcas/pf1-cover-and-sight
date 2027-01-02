@@ -8,6 +8,9 @@ import { LOE_CHOICES, LOE_FLAG, bodyOf, creaturesNear, wallsBetween } from "./sc
 
 const SETTING_PARTIAL = "partialCover";
 const SETTING_IMPROVED = "improvedCover";
+/** Which corners count at range for creatures larger than one square (§ 10.35). */
+export const SETTING_CORNERS = "largeCreatureCorners";
+export const OUTER_CORNERS = "outer";
 /** Thresholds in percent of the target hidden (§ 10.12): setting key → geometry key and default. */
 const THRESHOLD_SETTINGS = Object.freeze({
   partialThreshold: ["partial", 20],
@@ -119,6 +122,7 @@ export function assess(from, to, { mode = "auto", concealment = true } = {}) {
     partialCover: setting(SETTING_PARTIAL),
     improvedCover: setting(SETTING_IMPROVED),
     thresholds: thresholds(),
+    outerCorners: setting(SETTING_CORNERS) === OUTER_CORNERS,
     columns: COLUMNS,
     softCover: { downed: setting(SETTING_DOWNED), downedSizes: setting(SETTING_DOWNED_SIZES), body: bodyFraction() },
   };
@@ -230,6 +234,18 @@ function onRenderWallConfig(app, root) {
 /* -------------------------------------------- */
 
 Hooks.once("init", () => {
+  game.settings.register(MODULE_ID, SETTING_CORNERS, {
+    name: "PF1CS.Settings.LargeCreatureCorners.Name",
+    hint: "PF1CS.Settings.LargeCreatureCorners.Hint",
+    scope: "world",
+    config: true,
+    type: String,
+    choices: {
+      all: "PF1CS.Settings.LargeCreatureCorners.All",
+      [OUTER_CORNERS]: "PF1CS.Settings.LargeCreatureCorners.Outer",
+    },
+    default: "all",
+  });
   game.settings.register(MODULE_ID, SETTING_PARTIAL, {
     name: "PF1CS.Settings.PartialCover.Name",
     hint: "PF1CS.Settings.PartialCover.Hint",

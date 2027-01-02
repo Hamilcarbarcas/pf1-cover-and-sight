@@ -14,7 +14,7 @@ export const GROUPS = Object.freeze({
   Heights: ["tokenHeightAutomation", "defaultMediumHeight", "eyeHeightPercent", "autoTokenHeight",
     "tokenHeightMultiplier", "defaultTokenHeight", "defaultVaultPercent", "wallHeightLabels"],
   FloorsTiles: ["floorHeight", "stepOntoTiles", "tokenOverLowTiles", "tileHoverFade"],
-  CoverConcealment: ["relativeIcons", "partialCover", "partialThreshold", "coverThreshold", "improvedCover",
+  CoverConcealment: ["relativeIcons", "largeCreatureCorners", "partialCover", "partialThreshold", "coverThreshold", "improvedCover",
     "improvedThreshold", "concealmentThreshold"],
   SoftCover: ["softCoverBody", "softCoverDowned", "softCoverDownedSizes"],
 });

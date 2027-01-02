@@ -3,6 +3,19 @@
 All notable changes to this module are documented here. Release notes are taken from the section
 matching each release tag.
 
+## [Unreleased]
+
+### Added
+
+- Setting **Ranged cover and concealment for large creatures**: for creatures larger than one square, count
+  every grid intersection in their space (default, more precise), or only its outer corners (rules as written).
+  Applies to ranged and reach attacks, for attacker and target.
+
+### Fixed
+
+- Ranged and reach attacks against creatures larger than one square no longer count corners shared between
+  their squares more than once, which gave too little cover when only their edge was hidden.
+
 ## [0.2.0] - 2027-01-01
 
 ### Added

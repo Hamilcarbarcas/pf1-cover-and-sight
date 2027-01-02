@@ -6,13 +6,14 @@
 // A body:     { id, squares: Rect[], bounds: Rect, bottom, top, eye, size, downed }
 // A Rect:     { x, y, width, height }
 // The world:  { walls, creatures, pxPerFt, partialCover, improvedCover, columns,
-//               softCover: { downed, downedSizes, body }, thresholds?: { partial, cover, improved } }
+//               softCover: { downed, downedSizes, body }, thresholds?: { partial, cover, improved },
+//               outerCorners?: boolean }
 
 export const GRADES = Object.freeze(["none", "partial", "cover", "improved", "total"]);
 export const AC = Object.freeze({ none: 0, partial: 2, cover: 4, improved: 8, total: null });
 const RANK = Object.fromEntries(GRADES.map((g, i) => [g, i]));
 
-/** Default average hidden fraction of the four lines at which each grade starts (§ 10.10); settings override. */
+/** Default average hidden fraction of the lines at which each grade starts (§ 10.10); settings override. */
 export const THRESHOLDS = Object.freeze({ partial: 0.2, cover: 0.5, improved: 0.9 });
 
 const EPS = 1e-6;
@@ -155,6 +156,38 @@ function aimPoints(body) {
     for (const c of cornersOf(square)) seen.set(`${Math.round(c.x)},${Math.round(c.y)}`, c);
   }
   return [...seen.values()];
+}
+
+/**
+ * The four outer corners of a body's space, each with the square it belongs to. Without that square, a
+ * wall inside the space would not hide the corner behind it.
+ */
+function outerCornersOf(body) {
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy], i) => {
+    const reach = (r) => sx * (r.x + r.width / 2) + sy * (r.y + r.height / 2);
+    const square = body.squares.reduce((a, b) => (reach(b) > reach(a) ? b : a));
+    return { c: cornersOf(square)[i], square, weight: 1 };
+  });
+}
+
+/**
+ * Every corner of every square of a body, with its square. Squares sharing a grid corner share its
+ * weight, so each grid corner counts once; each square keeps its own line to it, since a wall between
+ * two of them hides only one side.
+ */
+function gridCornersOf(body) {
+  const out = [];
+  const shared = new Map();
+  for (const square of body.squares) {
+    const { x, y, width, height } = square;
+    const at = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
+    cornersOf(square).forEach((c, i) => {
+      const key = at[i].map(Math.round).join();
+      shared.set(key, (shared.get(key) ?? 0) + 1);
+      out.push({ c, square, key });
+    });
+  }
+  return out.map(({ c, square, key }) => ({ c, square, weight: 1 / shared.get(key) }));
 }
 
 /** Sample columns over a body's footprint, `n` per square side. */
@@ -360,7 +393,17 @@ export function gradeFor(hidden, world) {
   return "none";
 }
 
-const mean = (lines, key) => lines.reduce((sum, l) => sum + l[key], 0) / (lines.length || 1);
+/** Average over the lines by weight (1 when a line has none). */
+function mean(lines, key) {
+  let sum = 0;
+  let total = 0;
+  for (const line of lines) {
+    const weight = line.weight ?? 1;
+    sum += line[key] * weight;
+    total += weight;
+  }
+  return total ? sum / total : 0;
+}
 const maxRank = (a, b) => (RANK[a] >= RANK[b] ? a : b);
 const minRank = (a, b) => (RANK[a] <= RANK[b] ? a : b);
 
@@ -379,13 +422,24 @@ function gradeLines(lines, world) {
 const better = (a, b) => (RANK[a.grade] - RANK[b.grade]) || (a.hidden - b.hidden);
 const worse = (a, b) => -better(a, b);
 
-/** The lines from one aim point to the corners of every square of the target. */
-const linesToWhole = (p, attacker, target, scene) => target.squares.flatMap((square) =>
-  cornersOf(square).map((c) => judgeLine(p, attacker.eye, c, square, target, scene, target.bounds)));
+/**
+ * Ranged and reach (§ 10.35): for each point the attacker may aim from, the lines to the target's whole
+ * space. `outerCorners`: both sides use only the four outer corners of their space (rules as
+ * written); otherwise every grid corner. The same for creatures of one square.
+ */
+function* rangedLines(attacker, target, scene, outerCorners) {
+  const from = outerCorners ? outerCornersOf(attacker).map(({ c }) => c) : aimPoints(attacker);
+  const to = outerCorners ? outerCornersOf(target) : gridCornersOf(target);
+  for (const point of from) {
+    const lines = to.map(({ c, square, weight }) =>
+      ({ ...judgeLine(point, attacker.eye, c, square, target, scene, target.bounds), weight }));
+    yield { point, lines };
+  }
+}
 
 /**
  * The attacker's result against the target. Ranged and reach (C3): the attacker picks its best corner,
- * and the lines to the corners of every square of the target are averaged, so a big target counts whole.
+ * and the lines to the target's whole space are averaged (`world.outerCorners`: which corners).
  * Adjacent melee (C2): every corner of the attacker's square counts, so its worst corner decides;
  * each side picks a square (C6); creatures don't count.
  * @param {object} attacker  body
@@ -415,9 +469,8 @@ export function assessCover(attacker, target, world, { mode = "ranged" } = {}) {
       }
     }
   } else {
-    for (const p of aimPoints(attacker)) {
-      const lines = linesToWhole(p, attacker, target, scene);
-      const result = { ...gradeLines(lines, world), point: p, square: target.bounds, lines };
+    for (const { point, lines } of rangedLines(attacker, target, scene, world.outerCorners)) {
+      const result = { ...gradeLines(lines, world), point, square: target.bounds, lines };
       if (!best || better(result, best) < 0) best = result;
     }
   }
@@ -432,12 +485,12 @@ export function assessCover(attacker, target, world, { mode = "ranged" } = {}) {
  * block sight but not attacks. The attacker picks its corner. Returns the least average hidden
  * fraction, 0 to 1.
  */
-export function obscuredBy(attacker, target, walls) {
+export function obscuredBy(attacker, target, walls, { outerCorners = false } = {}) {
   if (!walls.length) return 0;
   const scene = { walls: walls.map((w) => ({ ...w, loe: "block" })), creatures: [] };
   let best = 1;
-  for (const p of aimPoints(attacker)) {
-    best = Math.min(best, mean(linesToWhole(p, attacker, target, scene), "hidden"));
+  for (const { lines } of rangedLines(attacker, target, scene, outerCorners)) {
+    best = Math.min(best, mean(lines, "hidden"));
     if (best === 0) return 0;
   }
   return best;
