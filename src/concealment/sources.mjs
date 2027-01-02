@@ -20,6 +20,15 @@ const LIGHT_INDEPENDENT = new Set(["basicSight", ...NON_VISUAL]);
 /** Default average hidden fraction past concealing walls that conceals (§ 10.11); a setting overrides. */
 export const WALL_THRESHOLD = 0.5;
 
+/** The corners setting of cover (§ 10.35), which concealing walls follow. */
+function outerCorners() {
+  try {
+    return game.settings.get(MODULE_ID, "largeCreatureCorners") === "outer";
+  } catch (_) {
+    return false;
+  }
+}
+
 function wallThreshold() {
   try {
     const value = Number(game.settings.get(MODULE_ID, "concealmentThreshold"));
@@ -108,7 +117,7 @@ function behindConcealingWalls(from, to, mode) {
   if (!attacker || !target) return false;
   if (mode !== "ranged" && adjacent(attacker, target, {}, canvas.dimensions.distance)) return false;
   const walls = concealingWallsBetween(attacker, target);
-  return walls.length > 0 && obscuredBy(attacker, target, walls) >= wallThreshold();
+  return walls.length > 0 && obscuredBy(attacker, target, walls, { outerCorners: outerCorners() }) >= wallThreshold();
 }
 
 /**

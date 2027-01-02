@@ -35,6 +35,12 @@
         "CoverConcealment": "Cover and concealment",
         "SoftCover": "Soft cover from creatures"
       },
+      "LargeCreatureCorners": {
+        "Name": "Ranged cover and concealment for large creatures",
+        "Hint": "Which points of a creature larger than one square count. Every grid intersection is more precise; outer corners are the rules as written. Reach attacks count as ranged.",
+        "All": "Every grid intersection",
+        "Outer": "Outer corners (RAW)"
+      },
       "PartialCover": {
         "Name": "Automatic partial cover",
         "Hint": "Cover hiding less than the threshold for normal cover provides +2 AC."

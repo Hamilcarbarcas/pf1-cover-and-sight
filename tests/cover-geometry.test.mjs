@@ -309,4 +309,65 @@ await test("a closed room of many walls is still total cover, and a gap in it st
   assert.ok(closedMs < 200, `closed room took ${closedMs.toFixed(1)} ms`);
 });
 
+/* ---- which corners count (§ 10.35) ------------------------------------------ */
+
+const large = (i, j) => body("T", i, j, { n: 2, size: 5, height: 11.4 });
+const outer = { outerCorners: true };
+
+await test("every square: a shared corner counts once", () => {
+  // Hides the near side's bottom corner only: one of the nine grid corners.
+  const r = geo.assessCover(body("A", 0, 2), large(6, 2), world([wall("w", 5.9, 3.9, 5.9, 20)]));
+  assert.ok(near(r.hidden, 1 / 9, 0.001), `hidden ${r.hidden}`);
+  assert.ok(near(r.lines.reduce((sum, l) => sum + l.weight, 0), 9, 1e-9));
+});
+
+await test("outer corners: one of four hidden is partial", () => {
+  const r = geo.assessCover(body("A", 0, 2), large(6, 2), world([wall("w", 5.9, 3.9, 5.9, 20)], [], outer));
+  assert.equal(r.lines.length, 4);
+  assert.ok(near(r.hidden, 0.25, 0.001), `hidden ${r.hidden}`);
+  assert.equal(r.grade, "partial");
+});
+
+await test("outer corners: a pillar before the middle hides none; every square counts it", () => {
+  const w = wall("w", 5.9, 2.8, 5.9, 3.2);
+  assert.equal(geo.assessCover(body("A", 0, 2), large(6, 2), world([w], [], outer)).hidden, 0);
+  assert.ok(geo.assessCover(body("A", 0, 2), large(6, 2), world([w])).hidden > 0);
+});
+
+await test("outer corners: a wall inside the space still hides the far corners", () => {
+  const r = geo.assessCover(body("A", 0, 2), large(6, 2), world([wall("w", 7, -5, 7, 10)], [], outer));
+  assert.ok(near(r.hidden, 0.5, 0.001), `hidden ${r.hidden}`);
+});
+
+await test("outer corners: a Large attacker aims from its four outer corners only", () => {
+  const A = large(0, 2);
+  const points = new Set();
+  for (let y = -2; y < 8; y += 0.25) {
+    const r = geo.assessCover(A, body("M", 6, 2), world([wall("w", 4, y, 4, y + 1)], [], outer));
+    points.add(`${Math.round(r.point.x / S)},${Math.round(r.point.y / S)}`);
+  }
+  for (const p of points) assert.ok(["0,2", "2,2", "2,4", "0,4"].includes(p), p);
+});
+
+await test("one-square creatures: the same either way", () => {
+  for (let y = -2; y < 6; y += 0.25) {
+    const w = wall("w", 4, y, 4, y + 1);
+    const [a, b] = [{}, outer].map((o) => geo.assessCover(body("A", 0, 2), body("T", 6, 2), world([w], [], o)));
+    assert.equal(a.grade, b.grade);
+    assert.ok(near(a.hidden, b.hidden, 1e-9));
+  }
+});
+
+await test("outer corners: adjacent melee is unchanged", () => {
+  const w = wall("w", 5.9, -5, 5.9, 3);
+  const [a, b] = [{}, outer].map((o) => geo.assessCover(body("N", 5, 3), large(6, 2), world([w], [], o), { mode: "melee" }));
+  assert.deepEqual(a, b);
+});
+
+await test("concealing walls follow the same corners", () => {
+  const w = wall("w", 5.9, 3.9, 5.9, 20);
+  assert.ok(near(geo.obscuredBy(body("A", 0, 2), large(6, 2), [w]), 1 / 9, 0.001));
+  assert.ok(near(geo.obscuredBy(body("A", 0, 2), large(6, 2), [w], outer), 0.25, 0.001));
+});
+
 console.log(`\n${passed} passed`);
