@@ -3,7 +3,7 @@
 All notable changes to this module are documented here. Release notes are taken from the section
 matching each release tag.
 
-## [Unreleased]
+## [0.2.1] - 2027-01-01
 
 ### Added
 
